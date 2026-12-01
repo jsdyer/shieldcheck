@@ -1,7 +1,7 @@
 {
   "id": "shieldcheck",
   "title": "Shield Check",
-  "description": "See which filtering DNS services block fresh phishing and malware domains, including CIRA Canadian Shield, and test your own list.",
+  "description": "Compare dated phishing and malware blocking results for CIRA Canadian Shield, Cloudflare and Quad9. Each result shows how many test domains the DNS filter blocked.",
   "category": "security",
   "tags": [
     "dns",

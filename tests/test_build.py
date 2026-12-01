@@ -48,6 +48,24 @@ class BuildTests(unittest.TestCase):
                 self.assertEqual(f'https://coolcode.ca/report/?tool={slug}' in page, enabled)
                 self.assertNotIn("{{", page)
 
+    def test_static_comparison_uses_saved_security_totals(self):
+        data = self.root / "web/data"
+        (data / "captures").mkdir(parents=True, exist_ok=True)
+        capture_id = "2026-11-30T18"
+        (data / "index.json").write_text(json.dumps({"captures": [{"id": capture_id, "domains": 12}]}))
+        (data / "captures" / f"{capture_id}.json").write_text(json.dumps({
+            "captured": "2026-11-30T18:00:00Z",
+            "summary": [{"level": "security", "name": "Filter A", "blocked": 3, "live": 9},
+                        {"level": "security", "name": "Filter B", "blocked": 0, "live": 0}],
+            "rows": [{"domain": "excluded.invalid"}]
+        }))
+        build(self.root)
+        page = (self.root / "dist/index.html").read_text()
+        self.assertIn("12 feed domains tested on November 30, 2026", page)
+        self.assertIn("3 blocked of 9 classifiable live domains", page)
+        self.assertIn("No classifiable live domains", page)
+        self.assertNotIn("excluded.invalid", page)
+
     def test_url_matches_tool_id(self):
         self.edit(url="/different/")
         with self.assertRaises(ValueError): metadata(self.root)

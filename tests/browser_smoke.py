@@ -87,7 +87,8 @@ def main():
                 assert page.locator("#capture option").count() == 2
                 assert "Checked" in page.locator("#capture-note").inner_text()
                 assert page.locator("#scoreboard .track").count() == len([r for r in CONFIG["resolvers"] if r.get("baseline")])
-                assert "CIRA Canadian Shield · Protected blocked the most" in page.locator("#score-lede").inner_text()
+                assert "25 feed domains tested" in page.locator("#score-lede").inner_text()
+                assert not urlparse(page.url).query
                 assert "1 control blocked" in page.locator("#scoreboard").inner_text()
                 assert page.locator("#domains tbody tr").count() == 25
                 assert page.locator("#domains a").count() == 0, "threat domains must not be links"
@@ -102,6 +103,9 @@ def main():
 
                 page.select_option("#capture", "2026-11-23T12")
                 page.wait_for_function("location.search.includes('capture=2026-11-23T12')")
+
+                page.select_option("#capture", "2026-11-23T18")
+                page.wait_for_function("!new URL(location.href).searchParams.has('capture')")
 
                 # Live check: CIRA unreachable from the browser, others classify.
                 page.fill("#live-input", "bad.example\nhttps://good.example/login, not a domain!!")

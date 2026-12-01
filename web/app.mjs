@@ -30,14 +30,8 @@ async function getJson(path) {
 
 function renderScore() {
   const s = capture.summary;
-  const sec = s.filter((x) => x.level === 'security' && x.live);
-  const best = sec.length ? sec.reduce((a, b) => ((b.rate ?? -1) > (a.rate ?? -1) ? b : a)) : null;
-  const threats = capture.rows.filter((r) => !r.control);
-  const live = threats.filter((r) => Object.values(r.v).some((v) => v === 'blocked' || v === 'allowed'));
-  const missed = live.filter((r) => capture.resolvers.filter((x) => x.level === 'security').every((x) => r.v[x.id] !== 'blocked'));
-  $('#score-lede').textContent = best
-    ? `${fmt.format(threats.length)} fresh threat domains were checked; ${fmt.format(live.length)} still resolved. ${best.name} blocked the most (${pct(best.rate)}). ${fmt.format(missed.length)} were blocked by none of the security filters.`
-    : 'No live threat domains in this capture.';
+  const threatCount = capture.rows.filter(row => !row.control).length;
+  $('#score-lede').textContent = `${fmt.format(threatCount)} feed domains tested. Each fraction shows blocked domains out of the live domains with a usable answer for that filter.`;
   const ops = [...new Set(s.map((x) => x.operator))];
   $('#scoreboard').replaceChildren(...ops.map((op) => h('div', { class: 'op' }, h('h3', {}, op), h('div', { class: 'bars' },
     ...s.filter((x) => x.operator === op).flatMap((x) => [
@@ -89,7 +83,10 @@ async function show(id) {
   const feeds = Object.entries(capture.feeds).map(([k, v]) => `${k} ${v.status === 'ok' ? `(${v.domains})` : `unavailable: ${v.status}`}`).join(', ');
   $('#capture-note').textContent = `Checked ${when(capture.captured)} · feeds: ${feeds}`;
   renderScore(); renderSpeed(); renderDomains();
-  try { const u = new URL(location.href); u.searchParams.set('capture', id); history.replaceState(null, '', u); } catch { /* ignore */ }
+  const url = new URL(location.href);
+  if (id === index.captures[0].id) url.searchParams.delete('capture');
+  else url.searchParams.set('capture', id);
+  if (url.href !== location.href) history.replaceState(null, '', url);
 }
 
 // ---- Live check -------------------------------------------------------------
@@ -147,6 +144,6 @@ try {
   await show(sel.value);
 } catch (e) {
   if (!config) $('#capture-note').textContent = 'Configuration failed to load.';
-  else { $('#capture').replaceChildren(h('option', {}, 'None')); $('#capture-note').textContent = 'No capture has been published yet. The scheduled build collects one every six hours. You can still check your own list below.'; }
+  else { $('#capture').replaceChildren(h('option', {}, 'Unavailable')); $('#capture-note').textContent = 'The measurement history could not be loaded. You can still use the domain check below.'; }
   console.error(e);
 }

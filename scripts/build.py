@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Build a browser tool using Python's standard library; no network required."""
+from datetime import datetime, timezone
 from html import escape
 import json
 from pathlib import Path
@@ -40,6 +41,30 @@ def metadata(root=ROOT):
     return tool
 
 
+def capture_summary(data):
+    """Render only aggregate results from the same saved measurement the explorer opens."""
+    index_path = data / "index.json"
+    if not index_path.exists():
+        return "No saved measurement is included in this build.", ""
+    captures = json.loads(index_path.read_text())["captures"]
+    if not captures:
+        return "No saved measurement is included in this build.", ""
+    newest = captures[0]
+    capture_id = newest["id"]
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}", capture_id):
+        raise ValueError("Unexpected measurement ID")
+    sample = json.loads((data / "captures" / f"{capture_id}.json").read_text())
+    stamp = datetime.fromisoformat(sample["captured"].replace("Z", "+00:00")).astimezone(timezone.utc)
+    heading = f'{newest["domains"]:,} feed domains tested on {stamp:%B %d, %Y at %H:%M UTC}.'
+    rows = []
+    for provider in sample["summary"]:
+        if provider["level"] == "security":
+            outcome = (f'{provider["blocked"]:,} blocked of {provider["live"]:,} classifiable live domains'
+                       if provider["live"] else "No classifiable live domains")
+            rows.append(f'<li><strong>{escape(provider["name"])}</strong> — {outcome}.</li>')
+    return heading, "<ul>" + "".join(rows) + "</ul>"
+
+
 def build(root=ROOT):
     tool = metadata(root)
     output = root / "dist"
@@ -71,6 +96,8 @@ def build(root=ROOT):
             if placeholder not in page:
                 raise ValueError(f"Missing template placeholder: {placeholder}")
             page = page.replace(placeholder, markup if on_coolcode else "")
+        sample_size, sample_results = capture_summary(stage / "data")
+        page = page.replace("{{SAMPLE_SIZE}}", sample_size).replace("{{SAMPLE_RESULTS}}", sample_results)
         if re.search(r"\{\{[A-Z_]+\}\}", page):
             raise ValueError("Unresolved template placeholder in web/index.html")
         index.write_text(page, encoding="utf-8")
