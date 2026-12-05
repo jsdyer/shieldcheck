@@ -30,7 +30,7 @@ test('verdicts against the unfiltered sibling', () => {
   assert.equal(M.verdict(R(['203.0.113.80']), R(['198.51.100.1'])), 'allowed');     // unknown different IP isn't assumed a block
   assert.equal(M.verdict({ s: 'R', ips: ['198.51.100.1'], ede: [15] }, R(['198.51.100.1'])), 'blocked');
   assert.equal(M.verdict(N, N), 'offline');
-  assert.equal(M.verdict({ s: 'N', ede: [17] }, N), 'blocked');
+  assert.equal(M.verdict({ s: 'N', ede: [17] }, N), 'offline');
   assert.equal(M.verdict(E, R(['1.1.1.1'])), 'error');
   assert.equal(M.verdict(R(['1.1.1.1']), E), 'error');
 });

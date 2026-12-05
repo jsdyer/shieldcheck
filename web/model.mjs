@@ -37,10 +37,12 @@ export function parseFeed(text, { max = Infinity, skip = [] } = {}) {
   return { hosts: out, skipped };
 }
 
-/** Visitor list for the live check: one per line or comma-separated. */
+/** Visitor list for the live check: one per line. Bare names may share a comma-separated line. */
 export function parseList(text, max) {
   const hosts = [], invalid = [];
-  for (const raw of String(text).split(/[\n,]+/).map((x) => x.trim()).filter(Boolean)) {
+  const items = String(text).split(/\n/).flatMap(line =>
+    /[/?#@]/.test(line) ? [line] : line.split(','));
+  for (const raw of items.map((x) => x.trim()).filter(Boolean)) {
     const h = hostOf(raw);
     if (h) { if (!hosts.includes(h)) hosts.push(h); } else invalid.push(raw);
   }
@@ -56,6 +58,7 @@ export function summarizeAnswer(ans) {
   if (!ans || ans.error) return { s: 'E', err: ans?.error ? String(ans.error).slice(0, 80) : 'no answer' };
   const out = { s: ans.addresses.length ? 'R' : 'N', rc: ans.rcode };
   if (ans.addresses.length) out.ips = ans.addresses.slice(0, 4);
+  if (ans.cnames?.length) out.aliases = ans.cnames.slice(0, 4);
   if (ans.ede?.length) out.ede = ans.ede.map((e) => e.code);
   return out;
 }
@@ -82,13 +85,16 @@ export function detectSinkholes(rows, resolvers, min) {
  * Verdict for one filtered resolver vs its unfiltered sibling:
  *  blocked  – EDE Blocked/Censored/Filtered, or no/sinkhole answer while the baseline resolves
  *  allowed  – resolves like the baseline
- *  offline  – the baseline doesn't resolve it either (domain already dead)
+ *  offline  – the baseline has no IPv4 address for comparison
  *  error    – a query failed
  */
 export function verdict(filtered, baseline, sinkholes = []) {
   if (!filtered || filtered.s === 'E' || !baseline || baseline.s === 'E') return 'error';
-  if ((filtered.ede || []).some((c) => BLOCK_EDE.has(c))) return 'blocked';
+  const failure = a => a.rc && !['NOERROR','NXDOMAIN'].includes(a.rc);
+  if (failure(baseline)) return 'error';
   if (baseline.s !== 'R') return 'offline';
+  if ((filtered.ede || []).some(c => BLOCK_EDE.has(c))) return 'blocked';
+  if (failure(filtered)) return 'error';
   if (filtered.s !== 'R') return 'blocked';
   const ips = filtered.ips || [];
   if (ips.length && ips.every((ip) => isNullAnswer(ip) || sinkholes.includes(ip))) return 'blocked';

@@ -29,7 +29,7 @@
       <h2 id="score-title">How many domains did each DNS filter block?</h2>
       <p class="lede" id="score-lede">{{SAMPLE_SIZE}}</p>
       <div id="scoreboard">{{SAMPLE_RESULTS}}</div>
-      <p class="small">The block rate counts only domains that still resolve on the same operator's unfiltered service; dead domains are left out. "Unique" means no other security-level filter blocked it in this capture. Family filters are shown separately, because they also block adult content.</p>
+      <p class="small">The block rate counts only domains that still resolve on the same operator's unfiltered service. Unusable comparisons are left out. "Unique" means no other security-level filter blocked it in this capture. Family filters are shown separately, because they also block adult content.</p>
     </section>
 
     <section aria-labelledby="speed-title">
@@ -47,29 +47,43 @@
           <option value="missed">Live, blocked by no security filter</option>
           <option value="unique">Blocked by exactly one security filter</option>
           <option value="controls">Control list (should never be blocked)</option>
-          <option value="offline">Already offline</option>
+          <option value="offline">No baseline IP across all providers</option>
         </select>
         <input id="search" type="search" placeholder="Filter by name" aria-label="Filter domains by name" maxlength="100">
         <span id="count" class="small" role="status" aria-live="polite"></span>
       </div>
       <div class="table-wrap"><table id="domains" class="grid"></table></div>
-      <p class="legend"><span><b class="v blocked">■</b> blocked</span><span><b class="v allowed">·</b> resolves</span><span><b class="v offline">–</b> dead everywhere</span><span><b class="v error">!</b> query failed</span></p>
-      <p class="small">Domain names are shown as plain text and are not links. These are live phishing and malware sites; don't visit them.</p>
+      <p class="small">A block signal means the filtered reply appeared restricted. Unknown means the comparison failed. No baseline IP means the unfiltered service returned no IPv4 address. Earlier measurements retain the original classifications.</p>
+      <p class="small">Domain names are shown as plain text and are not links. Feed entries may be dangerous. Avoid visiting them.</p>
     </section>
 
     <section aria-labelledby="live-title">
-      <h2 id="live-title">Check your own list</h2>
-      <p>Enter up to <span id="live-max">25</span> domains or URLs, one per line. Your browser asks each resolver directly, using DNS over HTTPS.</p>
+      <h2 id="live-title">Does a DNS filter block this domain?</h2>
+      <p>Compare each filter with its provider’s unfiltered service. A successful lookup means DNS returned an address. A family filter can still enforce SafeSearch. The website may still be unsafe.</p>
       <form id="live-form">
-        <label for="live-input">Domains</label>
-        <textarea id="live-input" rows="5" spellcheck="false" placeholder="example.com&#10;https://suspicious.example/login"></textarea>
-        <div class="actions"><button type="submit">Check now</button><button type="button" id="live-clear" class="quiet-btn">Clear</button></div>
+        <fieldset id="live-options" disabled>
+          <legend>Check your own list</legend>
+          <div class="samples">Try a saved example
+            <button type="button" data-sample="www.google.com">www.google.com</button>
+            <button type="button" data-sample="cira.ca">cira.ca</button>
+            <button type="button" data-sample="cbc.ca">cbc.ca</button>
+          </div>
+          <label for="live-input">Domains or URLs</label>
+          <p class="small" id="input-note">Up to <span id="live-max">25</span>, one per line. We extract just the hostname and never visit the website. Avoid private names.</p>
+          <textarea id="live-input" rows="3" spellcheck="false" autocomplete="off" autocapitalize="none" aria-describedby="input-note" placeholder="www.google.com"></textarea>
+          <div class="methods">
+            <div><button type="submit">Check from browser</button><p>Ask CIRA, Cloudflare and Quad9 directly. Some replies, especially CIRA’s, can be hidden by browser rules.</p></div>
+            <div><button type="button" id="relay" aria-describedby="relay-note">Check via CoolCode relay</button><p id="relay-note">Send the hostnames to CoolCode’s Cloudflare Worker. It asks the same providers from its network. Answers can differ by location.</p></div>
+            <div><button type="button" id="saved" class="quiet-btn">Look in saved results</button><p>Search the selected measurement on this device. No new DNS requests. Only sampled names appear.</p></div>
+          </div>
+          <div class="actions"><button type="button" id="live-clear" class="quiet-btn">Clear</button><button type="button" id="live-stop" hidden>Stop checking</button></div>
+        </fieldset>
       </form>
       <p id="live-status" role="status" aria-live="polite"></p>
-      <div class="table-wrap"><table id="live" class="grid"></table></div>
+      <div id="live"></div>
     </section>
 
-    <aside aria-label="Privacy and sources"><strong>What leaves your browser.</strong> Saved results load from CoolCode. Source availability is shown for each measurement. "Check your own list" sends each name you enter to every listed DNS service (CIRA, Cloudflare and Quad9) over HTTPS, and to nobody else. Nothing is stored. Some services may not answer browser requests; those cells show "!" and the scheduled captures still cover them. An allowed response alone cannot establish that a site is safe. <a href="https://www.cira.ca/en/canadian-shield/faq-public/">CIRA explains its protection profiles</a>. Your own network, browser and device protections apply on top.</aside>
+    <aside aria-label="Privacy and sources"><strong>Privacy and scope.</strong> CoolCode never switches to the relay automatically. The page keeps your list in memory. The relay counts requests to limit traffic. Cloudflare and DNS providers may log requests. Live checks ask for IPv4 addresses over HTTPS. Open a filter for up to four addresses and any recorded aliases. When available, the latest sample helps identify suspected block pages. A resolver may return different addresses for ordinary traffic. Your browser and network can apply further protections. <a href="https://www.cira.ca/en/canadian-shield/faq-public/">Read about CIRA’s protection profiles</a>.</aside>
   </main>
   <footer>Part of <a href="https://coolcode.ca/">the CoolCode collection</a>. {{ISSUE_LINK}}</footer>
 </body>

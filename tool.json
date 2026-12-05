@@ -1,7 +1,7 @@
 {
   "id": "shieldcheck",
   "title": "Shield Check",
-  "description": "Compare dated phishing and malware blocking results for CIRA Canadian Shield, Cloudflare and Quad9. Each result shows how many test domains the DNS filter blocked.",
+  "description": "Compare dated phishing and malware blocking results for CIRA Canadian Shield, Cloudflare and Quad9. Check individual domains and inspect the DNS replies.",
   "category": "security",
   "tags": [
     "dns",
@@ -22,7 +22,7 @@
   "access": "browser",
   "data_info": {
     "mode": "mixed",
-    "detail": "Six-hourly captures check fresh URLhaus and OpenPhish domains against CIRA, Cloudflare and Quad9; your own list is checked live from your browser.",
+    "detail": "Six-hourly measurements use OpenPhish and URLhaus when available. Check a hostname directly, through the optional CoolCode relay or in the selected saved sample.",
     "cadence": "Every 6 hours"
   }
 }

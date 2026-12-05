@@ -38,7 +38,7 @@ test('captures accumulate, and a domain new since tracking began gets a block ti
   const cap = JSON.parse(readFileSync(path.join(out, 'captures', '2026-11-23T12.json'), 'utf8'));
   assert.deepEqual(cap.sinkholes['cira-protected'], ['203.0.113.80']);
   assert.equal(cap.rows.find((r) => r.domain === 'cbc.ca').v['cira-family'], 'blocked');
-  assert.ok(cap.rows.every((r) => !r.domain.endsWith('google.com')));
+  assert.ok(cap.rows.every((r) => r.control || !r.domain.endsWith('google.com')));
 });
 
 test('feeds that fail entirely leave nothing published and exit non-zero', () => {

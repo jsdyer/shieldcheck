@@ -35,7 +35,7 @@ def response(question, ip=None, rcode=0):
     return header + question + answer
 
 
-def fake_resolvers(page):
+def fake_resolvers(page, forwarded):
     """CIRA refuses browser requests; Cloudflare blocks 'bad.example' with 0.0.0.0; Quad9 with NXDOMAIN."""
     urls = {r["url"]: r["id"] for r in CONFIG["resolvers"]}
 
@@ -43,12 +43,22 @@ def fake_resolvers(page):
         url = route.request.url
         if "127.0.0.1" in url:
             return route.continue_()
+        if url.endswith("/api/shieldcheck/compare"):
+            headers = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "content-type", "Access-Control-Allow-Methods": "POST"}
+            if route.request.method == "OPTIONS":
+                return route.fulfill(status=204, headers=headers)
+            body = route.request.post_data_json
+            forwarded.append(body)
+            name = body["domain"]
+            question = b"".join(bytes([len(x)]) + x.encode() for x in name.split(".")) + bytes([0,0,1,0,1])
+            wire = base64.b64encode(response(question, "198.51.100.8")).decode()
+            return route.fulfill(status=200, headers=headers, json={"domain": name, "answers": dict.fromkeys(urls.values(), wire)})
         base = url.split("?")[0]
         rid = urls.get(base)
         if not rid:
             return route.abort()
         if rid.startswith("cira"):
-            return route.fulfill(status=200, body=b"", headers={})  # no CORS header: browser rejects it
+            return route.abort("failed")  # simulate an unreadable cross-origin reply
         name, question = qname(parse_qs(urlparse(url).query)["dns"][0])
         bad = name == "bad.example"
         if rid == "cloudflare-security" and bad:
@@ -80,7 +90,8 @@ def main():
                 page = browser.new_page(viewport={"width": 1280, "height": 1000})
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
-                fake_resolvers(page)
+                forwarded = []
+                fake_resolvers(page, forwarded)
                 page.goto(f"http://127.0.0.1:{server.server_port}/shieldcheck/")
                 page.wait_for_selector("#scoreboard .bars")
 
@@ -108,22 +119,49 @@ def main():
                 page.wait_for_function("!new URL(location.href).searchParams.has('capture')")
 
                 # Live check: CIRA unreachable from the browser, others classify.
-                page.fill("#live-input", "bad.example\nhttps://good.example/login, not a domain!!")
+                page.fill("#live-input", "bad.example\nhttps://good.example/login\nnot a domain!!")
                 page.click("#live-form button[type=submit]")
                 page.wait_for_function("document.querySelector('#live-status').textContent.startsWith('Checked')")
                 status = page.locator("#live-status").inner_text()
-                assert "Not reachable from your browser: CIRA" in status and "Skipped 1 entry that isn’t" in status, status
-                bad = page.locator("#live tbody tr").nth(0).locator("td").all_inner_texts()
-                good = page.locator("#live tbody tr").nth(1).locator("td").all_inner_texts()
-                ids = [r["id"] for r in CONFIG["resolvers"] if r.get("baseline")]
-                assert bad[0] == "bad.example" and good[0] == "good.example"
-                assert bad[1 + ids.index("cloudflare-security")] == "■" and bad[1 + ids.index("quad9")] == "■"
-                assert good[1 + ids.index("quad9")] == "·" and bad[1 + ids.index("cira-protected")] == "!"
+                assert "Skipped 1" in status, status
+                direct = page.locator("#result-direct")
+                assert direct.locator("article").count() == 2
+                assert direct.locator("article").first.locator("summary .blocked").count() == 2
+                assert direct.locator("article").last.locator("summary .allowed").count() == 3
+                assert direct.locator("article").last.locator("summary .error").count() == 2
+                assert "CORS" in direct.inner_text()
+                assert not forwarded
+
+                page.click('[data-sample="cira.ca"]')
+                assert "Saved measurement" in page.locator("#result-saved").inner_text()
+                assert not forwarded
+                page.fill("#live-input", "https://www.google.com/private?key=x")
+                assert not page.locator("#result-saved").count()
+                page.click("#live-form button[type=submit]")
+                direct.locator("summary").first.click()
+                assert "cannot tell" in direct.inner_text()
+                assert not forwarded
+                page.click("#relay")
+                relay = page.locator("#result-relay")
+                relay.locator("summary").first.click()
+                assert "198.51.100.8" in relay.inner_text()
+                assert relay.locator("summary .allowed").count() == 5
+                assert direct.locator("summary .error").count() == 2
+                assert forwarded == [{"domain": "www.google.com"}]
+                assert "google" not in page.url and "private" not in page.url
 
                 page.screenshot(path=str(screenshots / "desktop.png"), full_page=True)
                 page.set_viewport_size({"width": 390, "height": 844})
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
                 page.screenshot(path=str(screenshots / "mobile.png"), full_page=True)
+                page.set_viewport_size({"width": 320, "height": 720})
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                page.click("#live-clear")
+                assert not page.locator("#live article").count()
+                page.fill("#live-input", "not a name")
+                page.click("#relay")
+                assert "at least one" in page.locator("#live-status").inner_text()
+                assert len(forwarded) == 1
                 assert not errors, errors
                 browser.close()
             print("Browser checks passed: subpath, captures, scoreboard, filters, safe text, live check and mobile layout")

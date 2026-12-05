@@ -2,7 +2,7 @@
 
 Compare how well filtering DNS services block fresh phishing and malware domains, including CIRA Canadian Shield. Published at **https://coolcode.ca/shieldcheck/**.
 
-Every six hours a GitHub Actions job takes the newest domains from two public threat feeds and resolves each one through every filtering service and through the same operator's unfiltered service. A domain counts as **blocked** when the filtered service refuses it (NXDOMAIN, an empty answer, or an Extended DNS Error such as "Blocked" or "Filtered") or answers with a block page or null address while the unfiltered service resolves it normally.
+Every six hours a GitHub Actions job takes the newest domains from two public threat feeds and resolves each one through every filtering service and through the same operator's unfiltered service. With a resolving baseline, NXDOMAIN, an empty successful answer, explicit filtering errors, null addresses and suspected block pages count as block signals. DNS failures such as SERVFAIL or REFUSED alone are inconclusive. Earlier saved measurements retain their original classification rules, which could count these failures as blocks.
 
 | Operator | Unfiltered (baseline) | Filtered |
 |---|---|---|
@@ -17,13 +17,27 @@ Threat feeds: the [OpenPhish](https://openphish.com/) community feed and [URLhau
 ## Reading the results
 
 <!-- coolcode:guide -->
-The opening comparison includes the date, sample size and blocked-versus-live counts for the saved measurement, even before JavaScript loads. Each provider has its own denominator because its control resolver and filtered service must both supply usable results. "Unique" means no other security filter blocked that domain in the same capture. A control-list block is a false positive worth reporting to the provider. "How quickly" tracks domains that first appear in a feed after tracking began and shows how many hours passed before each filter blocked them. Use "Check your own list" to see the DNS responses for a domain. A successful resolution does not establish that a site is safe. That check runs from your browser, and services that don't accept browser requests show "!".
+Try the saved www.google.com example, then compare it from your browser. If CIRA or Quad9 shows Unknown, choose Check via CoolCode relay to request a separate comparison from Cloudflare’s network. Open a filter to see the replies, including any Google SafeSearch alias. Unknown means there is no usable comparison. A successful lookup cannot establish that a website is safe.
 <!-- /coolcode:guide -->
+
+The opening score compares each filter with its own unfiltered sibling. Each fraction counts only usable comparisons against a resolving baseline. “Unique” means no other security filter recorded a block signal in that capture. “How quickly” tracks newly seen domains. Missing results and six-hour gaps limit both measures. Check control-list flags with the provider before calling them false positives.
 
 - **Sinkholes:** CIRA answers blocked HTTP names with the address of its block page instead of refusing them. Any address that a filtered service returns instead of the baseline answer for several different domains in one capture (`sinkhole_min_domains`, default 3) is treated as a block page. `0.0.0.0`, `::` and private addresses always count as blocks.
 - **Shared platforms** such as Google Docs, GitHub Pages or Cloudflare Pages are skipped, because no DNS filter can block one user's page without blocking everyone's (`skip_suffixes`).
 - Each capture is one DNS lookup per domain per service over HTTP/2 (CIRA and Quad9 refuse HTTP/1.1), made from GitHub's servers. It's a snapshot rather than a benchmark. Providers may answer differently in other regions or as their lists change.
 - Feed domains are shown as plain text, never as links.
+
+## Checking a name
+
+Open [Check your own list](https://coolcode.ca/shieldcheck/#live-title). Use one public hostname or URL per line. Bare names may also share a comma-separated line. The app strips credentials, ports, paths, queries and fragments. It never visits the submitted site. Do not submit private names.
+
+- **Saved results** search the selected six-hour measurement locally for exact hostnames. The example buttons use this mode. Older measurements may predate the Google control.
+- **Browser** asks the providers directly. A DNS endpoint can reply successfully without allowing the browser to read the answer across origins (CORS). For example the three CIRA endpoints omitted Access-Control-Allow-Origin in our December 2026 check. Other failures include timeouts, network policies and provider errors. JavaScript cannot always distinguish them.
+- **CoolCode relay** requires its own button press. It sends one hostname per POST to the CoolCode visitor Worker on Cloudflare, which queries the configured providers from its own network. It never fills missing browser results. The Worker does not save submitted names or replies. It counts requests for rate limiting. Cloudflare and DNS operators may log traffic. Stop or Clear cancels pending browser work, but cannot recall requests already sent.
+
+Live checks request IPv4 addresses. Open a filter to compare its answer with the unfiltered service. Addresses can differ by location and time. An alias such as forcesafesearch.google.com can indicate a changed search policy even when the name resolves. Unknown means a query failed or could not be read. No baseline IP means the unfiltered lookup returned no IPv4 address. Neither proves the site is blocked or offline.
+
+The optional relay is maintained in the [main site's visitor Worker](https://github.com/jsdyer/jsdyer.github.io/tree/main/services/cloudflare-visitor). Deploy its reviewed provider list before enabling new relay services. Use the main site's deployment and verification instructions. POST a JSON object with only a public domain field to `/api/shieldcheck/compare` from https://coolcode.ca. Replies identify each resolver by ID with either a base64 DNS packet or an error object. Local previews and forks use the offline browser tests for this origin-restricted route.
 
 ## Expand or customize
 
@@ -47,7 +61,7 @@ To add a service, append it to `resolvers` and point `baseline` at an unfiltered
   "url": "https://dns.adguard-dns.com/dns-query", "baseline": "adguard-unfiltered", "level": "security" }
 ```
 
-No code changes are needed (`tests/model.test.mjs` covers an extra resolver). Configuration changes apply from the next capture. Earlier captures keep the services and feeds they were taken with.
+Direct and scheduled lookups need no code changes (`tests/model.test.mjs` covers an extra resolver). Add the same resolver to the Worker allowlist for relay support. Configuration changes apply from the next capture. Earlier captures keep the services and feeds they were taken with.
 
 **Refresh and publish:** a push to `main` runs the tests, takes a capture and deploys. Scheduled runs repeat every six hours. To capture without pushing, use **Actions → Browser tool · Check and publish → Run workflow**. If no feed domains resolve, or every unfiltered service fails, the run stops and the last good deployment stays live. Captures and the block-time history persist in the Actions cache.
 

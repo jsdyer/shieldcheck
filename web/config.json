@@ -14,6 +14,7 @@
     { "id": "openphish", "name": "OpenPhish community feed", "url": "https://openphish.com/feed.txt", "kind": "phishing", "max_domains": 120 }
   ],
   "controls": [
+    "www.google.com",
     "cira.ca",
     "canada.ca",
     "cbc.ca",

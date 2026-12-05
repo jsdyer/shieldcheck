@@ -73,12 +73,18 @@ export function parseQueryName(bytes) {
 }
 
 /** Parse a DNS response into { rcode, addresses, cnames, ede: [{code, text}] }. */
-export function parseResponse(buffer) {
+export function parseResponse(buffer, expectedName) {
   const view = new DataView(buffer instanceof ArrayBuffer ? buffer : buffer.buffer, buffer.byteOffset || 0, buffer.byteLength);
   if (view.byteLength < 12) throw new Error('DNS response too short');
   const flags = view.getUint16(2);
+  if (!(flags & 0x8000) || (flags & 0x0200)) throw new Error("Missing or truncated DNS response");
   let rcode = flags & 0x0f;
   const counts = [view.getUint16(4), view.getUint16(6), view.getUint16(8), view.getUint16(10)];
+  if (expectedName) {
+    const question = readName(view,12);
+    if (counts[0] !== 1 || question.name !== expectedName.toLowerCase().replace(/\.$/,'') ||
+        view.getUint16(question.next) !== TYPE.A || view.getUint16(question.next+2) !== 1) throw new Error('Unexpected DNS question');
+  }
   let o = 12;
   for (let i = 0; i < counts[0]; i++) o = readName(view, o).next + 4;
   const addresses = [], cnames = [], ede = [];
@@ -87,6 +93,7 @@ export function parseResponse(buffer) {
     o = readName(view, o).next;
     const type = view.getUint16(o), ttl = view.getUint32(o + 4), len = view.getUint16(o + 8);
     const rd = o + 10;
+    if (rd + len > view.byteLength) throw new Error('Short DNS record');
     const section = i < counts[1] ? 'answer' : i < counts[1] + counts[2] ? 'authority' : 'additional';
     if (section === 'answer' && type === TYPE.A && len === 4) addresses.push([0, 1, 2, 3].map((k) => view.getUint8(rd + k)).join('.'));
     else if (section === 'answer' && type === TYPE.AAAA && len === 16) addresses.push(ipv6(view, rd));
@@ -96,6 +103,7 @@ export function parseResponse(buffer) {
       let p = rd;
       while (p + 4 <= rd + len) {
         const code = view.getUint16(p), olen = view.getUint16(p + 2);
+        if (p + 4 + olen > rd + len) throw new Error('Short DNS option');
         if (code === 15 && olen >= 2) {
           const info = view.getUint16(p + 4);
           const text = olen > 2 ? new TextDecoder().decode(new Uint8Array(view.buffer, view.byteOffset + p + 6, olen - 2)) : '';
@@ -130,7 +138,8 @@ export function buildResponse(name, { rcode = 0, addresses = [], ede = [] } = {}
 /** Query one DoH endpoint over GET. Rejects on network/CORS/HTTP failure. */
 export async function resolve(endpoint, name, { timeout = 8000, signal, fetchImpl = fetch } = {}) {
   const sig = signal ? AbortSignal.any([AbortSignal.timeout(timeout), signal]) : AbortSignal.timeout(timeout);
-  const res = await fetchImpl(dohUrl(endpoint, name), { headers: { Accept: 'application/dns-message' }, signal: sig, credentials: 'omit', referrerPolicy: 'no-referrer' });
+  const res = await fetchImpl(dohUrl(endpoint, name), { headers: { Accept: 'application/dns-message' }, signal: sig, credentials: 'omit', referrerPolicy: 'no-referrer', cache:'no-store', redirect:'error' });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return parseResponse(await res.arrayBuffer());
+  const bytes = await res.arrayBuffer();
+  try { return parseResponse(bytes,name); } catch { throw new Error('Invalid DNS reply'); }
 }

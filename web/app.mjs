@@ -1,5 +1,5 @@
 import * as M from './model.mjs';
-import * as DNS from './dns.mjs';
+import * as C from './check.mjs';
 
 const $ = (s) => document.querySelector(s);
 function h(tag, attrs = {}, ...kids) {
@@ -17,10 +17,9 @@ function h(tag, attrs = {}, ...kids) {
 const fmt = new Intl.NumberFormat('en-CA');
 const pct = (x) => (x === null ? '—' : `${Math.round(x * 100)}%`);
 const when = (iso) => new Date(iso).toLocaleString('en-CA', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
-const SYMBOL = { blocked: '■', allowed: '·', offline: '–', error: '!' };
-const cell = (v) => h('td', { class: `v ${v}`, title: v }, SYMBOL[v] || '?');
+const cell = (v) => h('td', { class: `v ${v}`, title: v }, C.labels[v]);
 
-let config, index, capture;
+let config, index, capture, latestSinkholes;
 
 async function getJson(path) {
   const r = await fetch(path, { cache: 'no-cache' });
@@ -80,8 +79,10 @@ function renderDomains() {
 async function show(id) {
   $('#capture-note').textContent = 'Loading…';
   try { capture = await getJson(`./data/captures/${encodeURIComponent(id)}.json`); } catch { $('#capture-note').textContent = `Couldn't load capture ${id}.`; return; }
+  if (id===index.captures[0].id) latestSinkholes=capture.sinkholes;
   const feeds = Object.entries(capture.feeds).map(([k, v]) => `${k} ${v.status === 'ok' ? `(${v.domains})` : `unavailable: ${v.status}`}`).join(', ');
   $('#capture-note').textContent = `Checked ${when(capture.captured)} · feeds: ${feeds}`;
+  if ($('#result-saved')) { $('#result-saved').remove(); $('#live-status').textContent='Measurement changed. Select saved results again to compare this date.'; }
   renderScore(); renderSpeed(); renderDomains();
   const url = new URL(location.href);
   if (id === index.captures[0].id) url.searchParams.delete('capture');
@@ -89,49 +90,124 @@ async function show(id) {
   if (url.href !== location.href) history.replaceState(null, '', url);
 }
 
-// ---- Live check -------------------------------------------------------------
-async function liveCheck(text) {
-  const { hosts, invalid, truncated } = M.parseList(text, config.live_max_domains);
-  const status = $('#live-status');
-  status.classList.toggle('error', !hosts.length);
-  if (!hosts.length) { status.textContent = 'Enter at least one domain or URL.'; return; }
-  status.textContent = `Asking ${config.resolvers.length} DNS services about ${hosts.length} name${hosts.length === 1 ? '' : 's'}…`;
-  const rows = hosts.map((d) => ({ domain: d, answers: {} }));
-  const jobs = rows.flatMap((row) => config.resolvers.map((r) => ({ row, r })));
-  let i = 0;
-  const unreachable = new Set();
-  await Promise.all(Array.from({ length: 6 }, async () => {
-    while (i < jobs.length) {
-      const { row, r } = jobs[i++];
-      let ans;
-      try { ans = await DNS.resolve(r.url, row.domain, { timeout: config.timeout_ms }); }
-      catch (e) { ans = { error: e.name === 'TimeoutError' ? 'timeout' : 'not reachable from this browser' }; unreachable.add(r.name); }
-      row.answers[r.id] = M.summarizeAnswer(ans);
-    }
-  }));
-  const resolvers = config.resolvers;
-  const local = M.detectSinkholes(rows, resolvers, 2);
-  const known = Object.fromEntries(resolvers.filter((r) => r.baseline).map((r) => [r.id, [...new Set([...(capture?.sinkholes?.[r.id] || []), ...(local[r.id] || [])])]]));
-  M.classifyRows(rows, resolvers, known);
-  const filtered = resolvers.filter((r) => r.baseline);
-  $('#live').replaceChildren(
-    h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Domain'), ...filtered.map((r) => h('th', { scope: 'col', title: r.name }, r.short || r.name)))),
-    h('tbody', {}, ...rows.map((r) => h('tr', {}, h('td', { class: 'dom', title: r.domain }, r.domain), ...filtered.map((x) => cell(r.v[x.id]))))));
-  status.textContent = [
-    `Checked ${new Date().toLocaleTimeString('en-CA').replace(/\.$/, '')}.`,
-    invalid.length ? (invalid.length === 1 ? 'Skipped 1 entry that isn’t a domain name.' : `Skipped ${invalid.length} entries that aren’t domain names.`) : '',
-    truncated ? `Only the first ${config.live_max_domains} were checked.` : '',
-    unreachable.size ? `Not reachable from your browser: ${[...unreachable].join(', ')}.` : '',
-  ].filter(Boolean).join(' ');
+// Keep each vantage point separate. A relay result must never fill a browser cell.
+let active;
+const modeName={direct:'From your browser',relay:'From the CoolCode relay',saved:'Saved measurement'};
+function resetChecks() {
+  active?.abort();
+  active=null;
+  $('#live').replaceChildren();
+  $('#live-status').textContent='';
+  $('#live-stop').hidden=true;
 }
 
-$('#live-form').addEventListener('submit', (e) => { e.preventDefault(); liveCheck($('#live-input').value); });
-$('#live-clear').addEventListener('click', () => { $('#live-input').value = ''; $('#live').replaceChildren(); $('#live-status').textContent = ''; });
+function resultCard(row,resolvers) {
+  const filters=resolvers.filter(r=>r.baseline);
+  const total=v=>filters.filter(r=>row.v[r.id]===v).length;
+  const missing=total('error')+total('offline');
+  const card=h('article',{},h('h4',{},row.domain));
+  card.append(h('p',{class:'tally'},[
+    total('allowed') && `Resolves on ${total('allowed')}`,
+    total('blocked') && `Block signal on ${total('blocked')}`,
+    missing && `${missing} inconclusive`
+  ].filter(Boolean).join(' · ')));
+  for (const r of filters) {
+    const v=row.v[r.id], base=resolvers.find(x=>x.id===r.baseline);
+    const a=row.answers[r.id], b=row.answers[r.baseline];
+    const why={
+      allowed:'The filter returned an address with no recognised block signal. A family filter may still restrict search results. This cannot tell you whether the site is safe.',
+      blocked:'The unfiltered service returned an address. The filter indicated a block, returned no address or pointed to a suspected block page. This is an inference.',
+      offline:'The unfiltered service returned no IPv4 address, so there is no working comparison. The site could still be reachable.',
+      error:'One or both lookups failed. We cannot tell whether this filter blocked the name.'
+    }[v];
+    const issue = v==='error' ? (!a || a.s==='E' ? C.describe(a) : !b || b.s==='E' ? 'Unfiltered check failed' : 'DNS error') : '';
+    const alias = a?.aliases?.includes('forcesafesearch.google.com') ? 'Google SafeSearch alias returned' : '';
+    card.append(h('details',{},
+      h('summary',{},r.short || r.name,h('strong',{class:v},C.labels[v]),issue && h('small',{},issue),alias && h('small',{},alias)),
+      h('p',{},why),
+      h('dl',{},h('dt',{},r.name),h('dd',{},C.describe(a)),h('dt',{},base.name+' (unfiltered)'),h('dd',{},C.describe(b)))));
+  }
+  return card;
+}
+
+function savedResults(hosts) {
+  const section=h('div',{id:'result-saved'});
+  if(!capture) return h('p',{},'No measurement loaded. Try the browser check.');
+  section.append(h('h3',{},modeName.saved+' · '+when(capture.captured)),
+    h('p',{},'These are the recorded results from the scheduled check. They can differ from a fresh lookup.'));
+  for(const host of hosts) {
+    const row=capture.rows.find(r=>r.domain===host);
+    section.append(row ? resultCard(row,capture.resolvers) : h('p',{},host+' was outside this sample. Try a live check.'));
+  }
+  return section;
+}
+
+async function liveCheck(mode) {
+  active?.abort();
+  const task=active=new AbortController();
+  const {hosts,invalid,truncated}=M.parseList($('#live-input').value,config.live_max_domains);
+  const status=$('#live-status');
+  $('#live-stop').hidden=true;
+  if(!hosts.length) { status.textContent='Enter at least one domain or URL.'; return; }
+  const skipped=[invalid.length ? `Skipped ${invalid.length} invalid entries.` : '',
+    truncated ? `Only the first ${config.live_max_domains} names were checked.` : ''].filter(Boolean).join(' ');
+  $('#result-'+mode)?.remove();
+  if(mode==='saved') {
+    $('#live').prepend(savedResults(hosts));
+    status.textContent='Looked in the selected measurement on this device. '+skipped;
+    status.scrollIntoView({block:'start'});
+    return;
+  }
+  const viaRelay=mode==='relay';
+  $('#live-stop').hidden=false;
+  status.textContent='Checking…';
+  status.scrollIntoView({block:'nearest'});
+  try {
+    const rows=await C.check(hosts,config,viaRelay,task.signal,(done,n)=>{
+      status.textContent=`${modeName[mode]} · ${done} of ${n} ${viaRelay?'names':'lookups'} checked…`;
+    });
+    if(task.signal.aborted) return;
+    // Only use block-page addresses from a larger measured sample. Shared CDN
+    // addresses in a visitor's short list are poor evidence of a block.
+    M.classifyRows(rows,config.resolvers,latestSinkholes || {});
+    const panel=h('div',{id:'result-'+mode},h('h3',{},modeName[mode]+' · '+when(new Date())));
+    if(rows.some(row=>Object.values(row.v).includes('error'))) {
+      panel.append(h('p',{class:'notice'},viaRelay ?
+        'Some comparisons are unknown. Open a filter to see which reply is missing. You can also look in the saved measurement.' :
+        'Unknown means the browser could not complete the comparison. CIRA can answer DNS requests without giving this page permission to read the reply (CORS). A timeout, network rule or resolver error can also interrupt a lookup. Try the relay above for a separate check.'));
+    }
+    panel.append(h('p',{class:'small'},'Open a filter to compare its reply with the same provider’s unfiltered reply.'),
+      ...rows.map(row=>resultCard(row,config.resolvers)));
+    $('#live').prepend(panel);
+    status.textContent='Checked '+hosts.length+(hosts.length===1?' name. ':' names. ')+skipped;
+  } catch {
+    if(!task.signal.aborted) status.textContent='The check could not finish. Try the saved measurement.';
+  } finally {
+    if(!task.signal.aborted) $('#live-stop').hidden=true;
+  }
+}
+
+$('#live-form').addEventListener('submit',e=>{e.preventDefault(); if(config) liveCheck('direct');});
+$('#live-input').addEventListener('input',resetChecks);
+$('#live-clear').addEventListener('click',()=>{ resetChecks(); $('#live-input').value=''; $('#live-input').focus(); });
+$('#live-stop').addEventListener('click',()=>{
+  active?.abort();
+  $('#live-stop').hidden=true;
+  $('#live-status').textContent='Stopped. Earlier completed checks remain below.';
+});
+$('#relay').addEventListener('click',()=>liveCheck('relay'));
+$('#saved').addEventListener('click',()=>liveCheck('saved'));
+for(const button of document.querySelectorAll('[data-sample]')) button.addEventListener('click',()=>{
+  resetChecks();
+  $('#live-input').value=button.dataset.sample;
+  liveCheck('saved');
+});
 $('#filter').addEventListener('change', () => capture && renderDomains());
 $('#search').addEventListener('input', () => capture && renderDomains());
 
 try {
   config = await getJson('./config.json');
+  $('#live-options').disabled=false;
   $('#live-max').textContent = config.live_max_domains;
   index = await getJson('./data/index.json');
   if (!index.captures?.length) throw new Error('no captures');
@@ -141,6 +217,10 @@ try {
   sel.value = index.captures.some((c) => c.id === wanted) ? wanted : index.captures[0].id;
   sel.disabled = index.captures.length < 2;
   sel.addEventListener('change', () => show(sel.value));
+  if (sel.value !== index.captures[0].id) {
+    getJson('./data/captures/'+encodeURIComponent(index.captures[0].id)+'.json')
+      .then(data=>{ latestSinkholes=data.sinkholes; }).catch(()=>{});
+  }
   await show(sel.value);
 } catch (e) {
   if (!config) $('#capture-note').textContent = 'Configuration failed to load.';
