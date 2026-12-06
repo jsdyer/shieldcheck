@@ -96,3 +96,21 @@ dd { margin:0 0 .6rem; font-family:var(--mono); }
   .methods { grid-template-columns:1fr; }
   #domains td.dom { white-space:normal; overflow-wrap:anywhere; }
 }
+
+
+/* Keep the tool symbol beside its name and leave room for the controls. */
+.tool-name::before {
+  content: "";
+  display: inline-block;
+  width: 2.15rem;
+  height: 2.15rem;
+  margin-right: .55rem;
+  vertical-align: middle;
+  background: url("./favicon.svg") center / contain no-repeat;
+}
+:root { --accent:#92ef9d; --bar:#42c2ac; }
+header { padding-block:.65rem; align-items:center; gap:.35rem 1rem; }
+.tool-name { font-weight:750; text-decoration:none; }
+main { padding-block:1.15rem; }
+h1 { max-width:33ch; font-size:clamp(1.85rem,3.9vw,3.05rem); margin:0 0 .45rem; }
+.intro { margin-block:.45rem; font-size:1.03rem; }
