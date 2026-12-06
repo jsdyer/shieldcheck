@@ -1,4 +1,5 @@
 """Exercise the built tool at a project subpath in Chromium, with offline captures and simulated DoH resolvers."""
+import os
 import base64
 import json
 from functools import partial
@@ -86,7 +87,7 @@ def main():
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             with sync_playwright() as p:
-                browser = p.chromium.launch()
+                browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"))
                 page = browser.new_page(viewport={"width": 1280, "height": 1000})
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
@@ -118,6 +119,30 @@ def main():
                 page.select_option("#capture", "2026-11-23T18")
                 page.wait_for_function("!new URL(location.href).searchParams.has('capture')")
 
+                # A failed or late request cannot relabel the currently displayed measurement.
+                delayed=[]
+                page.route("**/captures/2026-11-23T12.json",lambda route:delayed.append(route))
+                page.select_option("#capture","2026-11-23T12")
+                page.wait_for_function("document.querySelector('#saved').disabled")
+                for _ in range(200):
+                    if delayed:break
+                    page.wait_for_timeout(25)
+                assert delayed
+                delayed.pop().fulfill(status=503,body="")
+                page.wait_for_function("document.querySelector('#capture-note').textContent.includes('Still showing')")
+                assert page.input_value("#capture")=="2026-11-23T18"
+                page.select_option("#capture","2026-11-23T12")
+                for _ in range(200):
+                    if delayed:break
+                    page.wait_for_timeout(25)
+                assert delayed
+                page.select_option("#capture","2026-11-23T18")
+                page.wait_for_function("document.querySelector('#capture-note').textContent.startsWith('Checked')")
+                delayed.pop().continue_()
+                page.wait_for_load_state('networkidle')
+                assert not urlparse(page.url).query
+                assert page.input_value("#capture")=="2026-11-23T18"
+
                 # Live check: CIRA unreachable from the browser, others classify.
                 page.fill("#live-input", "bad.example\nhttps://good.example/login\nnot a domain!!")
                 page.click("#live-form button[type=submit]")
@@ -141,7 +166,7 @@ def main():
                 direct.locator("summary").first.click()
                 assert "cannot tell" in direct.inner_text()
                 assert not forwarded
-                page.click("#relay")
+                page.click("#retry-relay")
                 relay = page.locator("#result-relay")
                 relay.locator("summary").first.click()
                 assert "198.51.100.8" in relay.inner_text()

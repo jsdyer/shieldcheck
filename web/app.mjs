@@ -16,10 +16,10 @@ function h(tag, attrs = {}, ...kids) {
 }
 const fmt = new Intl.NumberFormat('en-CA');
 const pct = (x) => (x === null ? '—' : `${Math.round(x * 100)}%`);
-const when = (iso) => new Date(iso).toLocaleString('en-CA', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+const when = (iso) => new Date(iso).toLocaleString('en-CA', { year:'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
 const cell = (v) => h('td', { class: `v ${v}`, title: v }, C.labels[v]);
 
-let config, index, capture, latestSinkholes;
+let config, index, capture, latestSinkholes, displayedId, revision=0;
 
 async function getJson(path) {
   const r = await fetch(path, { cache: 'no-cache' });
@@ -77,8 +77,24 @@ function renderDomains() {
 }
 
 async function show(id) {
-  $('#capture-note').textContent = 'Loading…';
-  try { capture = await getJson(`./data/captures/${encodeURIComponent(id)}.json`); } catch { $('#capture-note').textContent = `Couldn't load capture ${id}.`; return; }
+  const ticket=++revision;
+  $('#capture-note').textContent = 'Loading the selected measurement…';
+  $('#saved').disabled=true;
+  try {
+    const next=await getJson(`./data/captures/${encodeURIComponent(id)}.json`);
+    if(ticket!==revision)return;
+    capture=next;
+    displayedId=id;
+  } catch {
+    if(ticket!==revision)return;
+    $('#capture').value=displayedId||'';
+    $('#saved').disabled=!capture;
+    $('#capture-note').textContent='Could not load '+id+'. '+(capture ?
+      'Still showing '+when(capture.captured)+'. Select another date to retry.' :
+      'Only the page summary is available. Reload to retry or use a live check below.');
+    return;
+  }
+  $('#saved').disabled=false;
   if (id===index.captures[0].id) latestSinkholes=capture.sinkholes;
   const feeds = Object.entries(capture.feeds).map(([k, v]) => `${k} ${v.status === 'ok' ? `(${v.domains})` : `unavailable: ${v.status}`}`).join(', ');
   $('#capture-note').textContent = `Checked ${when(capture.captured)} · feeds: ${feeds}`;
@@ -154,7 +170,7 @@ async function liveCheck(mode) {
   $('#result-'+mode)?.remove();
   if(mode==='saved') {
     $('#live').prepend(savedResults(hosts));
-    status.textContent='Looked in the selected measurement on this device. '+skipped;
+    status.textContent=capture?'Looked in the selected measurement on this device. '+skipped:'No measurement loaded. Try a live check or reload the page.';
     status.scrollIntoView({block:'start'});
     return;
   }
@@ -171,15 +187,18 @@ async function liveCheck(mode) {
     // addresses in a visitor's short list are poor evidence of a block.
     M.classifyRows(rows,config.resolvers,latestSinkholes || {});
     const panel=h('div',{id:'result-'+mode},h('h3',{},modeName[mode]+' · '+when(new Date())));
-    if(rows.some(row=>Object.values(row.v).includes('error'))) {
+    const unknown=rows.reduce((sum,row)=>sum+Object.values(row.v).filter(v=>v==='error').length,0);
+    if(unknown) {
       panel.append(h('p',{class:'notice'},viaRelay ?
         'Some comparisons are unknown. Open a filter to see which reply is missing. You can also look in the saved measurement.' :
-        'Unknown means the browser could not complete the comparison. CIRA can answer DNS requests without giving this page permission to read the reply (CORS). A timeout, network rule or resolver error can also interrupt a lookup. Try the relay above for a separate check.'));
+        'Unknown means the browser could not complete the comparison. CIRA can answer DNS requests without giving this page permission to read the reply (CORS). A timeout, network rule or resolver error can also interrupt a lookup. You can request a separate check below.'));
+      if(!viaRelay)panel.append(h('p',{class:'small'},'The relay sends only the hostnames to CoolCode’s Cloudflare Worker and asks the resolvers from there. Your browser results stay visible.'),
+        h('button',{type:'button',id:'retry-relay',onclick:()=>liveCheck('relay')},'Compare via CoolCode relay'));
     }
     panel.append(h('p',{class:'small'},'Open a filter to compare its reply with the same provider’s unfiltered reply.'),
       ...rows.map(row=>resultCard(row,config.resolvers)));
     $('#live').prepend(panel);
-    status.textContent='Checked '+hosts.length+(hosts.length===1?' name. ':' names. ')+skipped;
+    status.textContent='Checked '+hosts.length+(hosts.length===1?' name. ':' names. ')+(unknown?unknown+(unknown===1?' comparison is unknown. ':' comparisons are unknown. '):'')+skipped;
   } catch {
     if(!task.signal.aborted) status.textContent='The check could not finish. Try the saved measurement.';
   } finally {
