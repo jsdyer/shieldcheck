@@ -119,7 +119,7 @@ export function summarize(rows, resolvers) {
     const live = threats.filter((t) => ['blocked', 'allowed'].includes(t.v[r.id]));
     const blocked = live.filter((t) => t.v[r.id] === 'blocked');
     const unique = r.level === 'security'
-      ? blocked.filter((t) => security.every((o) => o === r.id || t.v[o] !== 'blocked')).length
+      ? blocked.filter((t) => security.every((o) => o === r.id || t.v[o] === 'allowed')).length
       : null;
     return {
       id: r.id, name: r.name, short: r.short || r.name, operator: r.operator, level: r.level,
@@ -183,4 +183,23 @@ export function validateCapture(c, minLive) {
   const dead = baselines.filter((b) => c.rows.length && c.rows.every((r) => r.answers[b]?.s === 'E'));
   if (baselines.length && dead.length === baselines.length) problems.push('every unfiltered resolver failed every query');
   return problems;
+}
+
+// A comparison needs usable answers from every selected filter on the same name.
+// Count each excluded name once. A failed query takes precedence over a missing IP.
+export function overlapGroup(row, ids) {
+  const values = ids.map(id => row.v?.[id]);
+  if (!ids.length || values.some(v => !['blocked','allowed','offline'].includes(v))) return 'failed';
+  if (values.includes('offline')) return 'noIP';
+  const hits = values.filter(v => v === 'blocked').length;
+  if (!hits) return 'none';
+  if (hits === ids.length) return 'all';
+  return ids.length === 2 ? (values[0] === 'blocked' ? 'left' : 'right') : 'mixed';
+}
+
+export function overlap(rows, ids) {
+  const counts = {all:0, left:0, right:0, mixed:0, none:0, failed:0, noIP:0};
+  for (const row of rows) if (!row.control) counts[overlapGroup(row, ids)]++;
+  const split = counts.left + counts.right + counts.mixed;
+  return {...counts, split, usable:counts.all + split + counts.none};
 }

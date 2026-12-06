@@ -105,8 +105,28 @@ def main():
                 assert page.locator("#domains tbody tr").count() == 25
                 assert page.locator("#domains a").count() == 0, "threat domains must not be links"
 
+                assert "16 of 22" in page.inner_text("#agreement")
+                assert "1 with a failed" in page.inner_text("#coverage")
+                assert "2 without an unfiltered" in page.inner_text("#coverage")
+                assert "order switches" in page.inner_text("#contrast")
+                page.locator("#breakdown button").nth(1).click()
+                assert page.locator("#domains tbody tr").count() == 16
+                page.locator("#coverage button").click()
+                assert page.locator("#domains tbody tr").count() == 3
+                page.select_option("#feed", "openphish")
+                assert "7 of 12" in page.inner_text("#pair-summary")
+                page.locator("#pair-bars button").nth(1).click()
+                assert page.locator("#domains tbody tr").count() == 2
+                assert "CIRA Protected only" in page.inner_text("#domain-scope")
+                link = page.get_attribute("#share-pair","href")
+                assert "capture=2026-11-23T18" in link and "feed=openphish" in link
+                page.select_option("#right","cira-protected")
+                assert page.input_value("#left")=="quad9"
+                page.select_option("#right","cira-family")
+                assert "CIRA Family" in page.inner_text("#pair-summary")
+                assert not forwarded
                 page.select_option("#filter", "missed")
-                assert page.locator("#domains tbody tr").count() == 5
+                assert page.locator("#domains tbody tr").count() == 4
                 page.select_option("#filter", "controls")
                 assert page.locator("#domains tbody tr").count() == len(CONFIG["controls"])
                 page.select_option("#filter", "all")
@@ -187,6 +207,14 @@ def main():
                 page.click("#relay")
                 assert "at least one" in page.locator("#live-status").inner_text()
                 assert len(forwarded) == 1
+                page.goto(link)
+                page.wait_for_selector("#pair-bars button")
+                assert page.input_value("#feed")=="openphish"
+                assert page.input_value("#right")=="quad9"
+                assert page.input_value("#capture")=="2026-11-23T18"
+                page.goto(link.replace("2026-11-23T18","2000-01-01T00"))
+                page.wait_for_function("document.querySelector('#archive-note').textContent.includes('unavailable')")
+                assert len(forwarded)==1
                 assert not errors, errors
                 browser.close()
             print("Browser checks passed: subpath, captures, scoreboard, filters, safe text, live check and mobile layout")

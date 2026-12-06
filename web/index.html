@@ -16,7 +16,7 @@
   <main id="main">
     <h1>Compare phishing and malware DNS filters</h1>
     <p class="intro">{{DESCRIPTION}}</p>
-    <p class="small"><a href="#live-title">Check a domain</a> · <a href="#score-title">See the comparison</a></p>
+    <p class="small"><a href="#live-title">Check a domain</a> · <a href="#compare">Compare two filters</a> · <a href="#score-title">All scores</a> · <a href="#domains-title">Inspect the sample</a></p>
 
     <div class="capture-bar">
       <label for="capture">Measurement</label>
@@ -25,36 +25,46 @@
     </div>
     <noscript><p>Enable JavaScript to switch measurement dates or check a domain.</p></noscript>
 
+    <section id="findings" hidden aria-labelledby="findings-title">
+      <h2 id="findings-title">How often did the security filters disagree?</h2>
+      <p id="agreement"></p>
+      <div id="breakdown"></div>
+      <p id="coverage" class="small"></p>
+      <p id="contrast"></p>
+      <p>A block signal is an inference from a filtered DNS reply and the same provider’s unfiltered reply. An address can still lead to an unsafe site. These results describe the sampled names at one point in time.</p>
+      <div id="compare">
+        <h2>Compare two filters on the same domains</h2>
+        <p class="small" id="pair-date"></p>
+        <p>Two filters can have similar scores and flag different names. Choose a pair, or compare a provider’s security and family settings.</p>
+        <div class="pair-controls">
+          <label>First filter<select id="left"></select></label>
+          <label>Second filter<select id="right"></select></label>
+          <label>Feed<select id="feed"></select></label>
+        </div>
+        <p class="notice" id="archive-note" role="status"></p>
+        <p id="pair-summary" role="status"></p>
+        <div id="pair-bars"></div>
+        <p class="small" id="pair-coverage"></p>
+        <h3>Does the pattern change by feed?</h3>
+        <div id="by-feed"></div>
+        <p class="small">Each line uses the names both filters could assess in that feed. Feed sizes and the mix of sites change over time. Shared hosting platforms can be excluded from sampling.</p>
+        <a id="share-pair">Link to this dated comparison</a>
+        <span class="small">Available while this measurement stays in the archive.</span>
+      </div>
+    </section>
+
     <section aria-labelledby="score-title">
-      <h2 id="score-title">How many domains did each DNS filter block?</h2>
+      <h2 id="score-title">How many block signals did each filter return?</h2>
       <p class="lede" id="score-lede">{{SAMPLE_SIZE}}</p>
       <div id="scoreboard">{{SAMPLE_RESULTS}}</div>
-      <p class="small">The block rate counts only domains that still resolve on the same operator's unfiltered service. Unusable comparisons are left out. "Unique" means no other security-level filter blocked it in this capture. Family filters are shown separately, because they also block adult content.</p>
+      <div id="control-story" hidden></div>
+      <p class="small">Each filter has its own denominator here. “Only here” counts a signal when every other security filter had a usable result with no signal. Family profiles can also change search settings and stay outside that count. Control flags need investigation before calling them false positives.</p>
     </section>
 
     <section aria-labelledby="speed-title">
-      <h2 id="speed-title">How quickly new threats get blocked</h2>
+      <h2 id="speed-title">When did a block signal first appear in the archive?</h2>
       <p class="lede" id="speed-lede"></p>
-      <div class="table-wrap"><table id="speed"></table></div>
-    </section>
-
-    <section aria-labelledby="domains-title">
-      <h2 id="domains-title">Every domain in this capture</h2>
-      <div class="filters">
-        <label for="filter">Show</label>
-        <select id="filter">
-          <option value="all">All threat domains</option>
-          <option value="missed">Live, blocked by no security filter</option>
-          <option value="unique">Blocked by exactly one security filter</option>
-          <option value="controls">Control list (should never be blocked)</option>
-          <option value="offline">No baseline IP across all providers</option>
-        </select>
-        <input id="search" type="search" placeholder="Filter by name" aria-label="Filter domains by name" maxlength="100">
-        <span id="count" class="small" role="status" aria-live="polite"></span>
-      </div>
-      <div class="table-wrap"><table id="domains" class="grid"></table></div>
-      <p class="small">A block signal means the filtered reply appeared restricted. Unknown means the comparison failed. No baseline IP means the unfiltered service returned no IPv4 address. Earlier measurements retain the original classifications.</p>
-      <p class="small">Domain names are shown as plain text and are not links. Feed entries may be dangerous. Avoid visiting them.</p>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="History by filter"><table id="speed"></table></div>
     </section>
 
     <section aria-labelledby="live-title">
@@ -81,6 +91,30 @@
       </form>
       <p id="live-status" role="status" aria-live="polite"></p>
       <div id="live"></div>
+    </section>
+
+    <section aria-labelledby="domains-title">
+      <h2 id="domains-title" tabindex="-1">Every domain in this capture</h2>
+      <div class="filters">
+        <label for="filter">Show</label>
+        <select id="filter">
+          <option value="all">All threat domains</option>
+          <option value="missed">No security signals, all comparisons usable</option>
+          <option value="unique">One security signal, all comparisons usable</option>
+          <option value="split">Security filters disagree, all comparisons usable</option>
+          <option value="unanimous">All security filters signalled a block</option>
+          <option value="incomplete">Incomplete security comparisons</option>
+          <option value="pair" disabled>Selected pair result</option>
+          <option value="controls">Control list (familiar sites)</option>
+          <option value="offline">No baseline IP across all providers</option>
+        </select>
+        <input id="search" type="search" placeholder="Filter by name" aria-label="Filter domains by name" maxlength="100">
+        <span id="count" class="small" role="status" aria-live="polite"></span>
+      </div>
+      <p id="domain-scope"></p><a href="#compare">Back to the comparison</a>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Saved domain replies"><table id="domains" class="grid"></table></div>
+      <p class="small">A block signal means the filtered reply appeared restricted. Unknown means the comparison failed. No baseline IP means the unfiltered service returned no IPv4 address. The explorer applies the current rules to saved replies, so older results can differ from the original history.</p>
+      <p class="small">Domain names are shown as plain text and are not links. Feed entries may be dangerous. Avoid visiting them.</p>
     </section>
 
     <aside aria-label="Privacy and sources"><strong>Privacy and scope.</strong> CoolCode never switches to the relay automatically. The page keeps your list in memory. The relay counts requests to limit traffic. Cloudflare and DNS providers may log requests. Live checks ask for IPv4 addresses over HTTPS. Open a filter for up to four addresses and any recorded aliases. When available, the latest sample helps identify suspected block pages. A resolver may return different addresses for ordinary traffic. Your browser and network can apply further protections. <a href="https://www.cira.ca/en/canadian-shield/faq-public/">Read about CIRA’s protection profiles</a>.</aside>

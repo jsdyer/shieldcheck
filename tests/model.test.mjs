@@ -115,3 +115,13 @@ test('URLhaus CSV export: the URL column is used, not the urlhaus_link column', 
   const csv = '# id,dateadded,url,url_status\r\n"1","2026-11-23","http://evil.example-bad.test/x.sh","online","https://urlhaus.abuse.ch/url/1/"\r\n';
   assert.deepEqual(M.parseFeed(csv).hosts, ['evil.example-bad.test']);
 });
+
+test('same-name comparisons separate failures, absent baselines and controls', () => {
+  const {resolvers,rows}=sample();
+  rows.push({v:{s1:'error',s2:'blocked'}},{v:{s1:'offline',s2:'error'}},{v:{s1:'allowed',s2:'blocked'}});
+  assert.deepEqual(M.overlap(rows,['s1','s2']),{all:1,left:1,right:1,mixed:0,none:1,failed:2,noIP:1,split:2,usable:4});
+  assert.equal(M.summarize(rows,resolvers).find(r=>r.id==='s2').unique,1);
+  assert.equal(M.overlapGroup({v:{a:'allowed',b:'blocked',c:'allowed'}},['a','b','c']),'mixed');
+  assert.equal(M.overlapGroup({v:{a:'allowed'}},['a','b']),'failed');
+  assert.equal(M.overlap([],['a','b']).usable,0);
+});

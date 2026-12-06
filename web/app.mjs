@@ -27,17 +27,151 @@ async function getJson(path) {
   return r.json();
 }
 
+const label = r => r.short || r.name;
+const feeds = {openphish:'OpenPhish · phishing',urlhaus:'URLhaus · malware'};
+const securityIds = () => capture.resolvers.filter(r=>r.baseline && r.level==='security').map(r=>r.id);
+const pairIds = () => [$('#left').value,$('#right').value];
+const selectedFeed = row => !$('#feed').value || row.feed === $('#feed').value;
+let pairGroup = '', pairDescription = '';
+function excluded(c) {
+  const reasons=[];
+  if(c.failed) reasons.push(c.failed+' with a failed or missing comparison');
+  if(c.noIP) reasons.push(c.noIP+' without an unfiltered IPv4 address');
+  return reasons.length ? 'Excluded '+reasons.join(' and ')+'.' : 'No names were excluded from this comparison.';
+}
+const initial = new URLSearchParams(location.search);
+
+function inspect(mode, group='', description='') {
+  pairGroup=group;
+  pairDescription=description;
+  $('#filter option[value="pair"]').disabled=mode!=='pair';
+  $('#filter').value=mode;
+  $('#search').value='';
+  renderDomains();
+  $('#domains-title').focus();
+  $('#domains-title').scrollIntoView();
+}
+
+function findings() {
+  const ids=securityIds(), c=M.overlap(capture.rows,ids);
+  $('#findings').hidden=false;
+  $('#agreement').textContent=ids.length<2 ? 'This measurement has fewer than two security profiles.' :
+    c.usable ? `The ${ids.length} security filters disagreed on ${c.split} of ${c.usable} comparable names (${pct(c.split/c.usable)}). Choose a count to inspect the saved rows.` :
+    'No feed domain had a usable comparison for every security filter.';
+  $('#breakdown').replaceChildren(...(ids.length<2 || !c.usable?[]:[
+    ['Signal from all',c.all,'unanimous'],['Filters disagreed',c.split,'split'],['Signal from none',c.none,'missed']
+  ].map(([text,n,mode])=>h('button',{disabled:!n,onclick:()=>inspect(mode)},h('strong',{},String(n)),text))));
+  $('#coverage').replaceChildren('Security profiles only. '+excluded(c)+' ',
+    c.failed+c.noIP ? h('button',{class:'text-action',onclick:()=>inspect('incomplete')},'Inspect excluded rows') : null);
+  const options=capture.resolvers.filter(r=>r.baseline);
+  $('#compare').hidden=options.length<2;
+  $('#contrast').replaceChildren();
+  if(options.length>=2) {
+    const defaults=[ids[0]||options[0].id,ids.at(-1)||options[1].id];
+    for(const [i,key] of ['left','right'].entries()) {
+      const select=$('#'+key), value=select.value||initial.get(key);
+      select.replaceChildren(...options.map(r=>h('option',{value:r.id},label(r))));
+      select.value=options.some(r=>r.id===value)?value:defaults[i];
+    }
+    if($('#left').value===$('#right').value) $('#right').value=options.find(r=>r.id!==$('#left').value).id;
+    const feed=$('#feed'), previous=feed.value || (feed.options.length ? '' : initial.get('feed'));
+    const keys=[...new Set([...Object.keys(capture.feeds),...capture.rows.filter(r=>!r.control).map(r=>r.feed)])];
+    feed.replaceChildren(h('option',{value:''},'All available feeds'),...keys.map(k=>h('option',{value:k},feeds[k]||k)));
+    feed.value=keys.includes(previous)?previous:'';
+    renderPair();
+  }
+  const controls=capture.rows.filter(r=>r.control);
+  const google=controls.find(r=>r.domain==='www.google.com');
+  const aliases=options.filter(r=>google?.answers?.[r.id]?.aliases?.includes('forcesafesearch.google.com'));
+  const box=$('#control-story');
+  box.hidden=!controls.length;
+  const tests=controls.flatMap(row=>options.map(r=>row.v[r.id]));
+  const flags=tests.filter(v=>v==='blocked').length;
+  const missing=tests.filter(v=>!['allowed','blocked'].includes(v)).length;
+  box.replaceChildren(h('h3',{},'What happened on familiar sites?'),
+    h('p',{},`${controls.length} control names produced ${flags} block signals across ${tests.length} filter checks. ${missing} checks were inconclusive.`),
+    aliases.length ? h('p',{},`For www.google.com, ${aliases.map(label).join(', ')} returned the alias forcesafesearch.google.com. A name can resolve while a family setting changes search results. `) : null,
+    aliases.length ? h('details',{},h('summary',{},'Inspect saved Google replies'),resultCard(google,capture.resolvers)) : null,
+    h('button',{class:'text-action',onclick:()=>inspect('controls')},'Inspect controls'));
+}
+
+function renderPair() {
+  const ids=pairIds(), [a,b]=ids.map(id=>label(capture.resolvers.find(r=>r.id===id)));
+  $('#pair-date').textContent='Saved '+when(capture.captured);
+  const c=M.overlap(capture.rows.filter(selectedFeed),ids);
+  const feed=$('#feed').selectedOptions[0].textContent;
+  $('#pair-summary').textContent=c.usable ?
+    `${a} signalled a block on ${c.all+c.left} of ${c.usable} comparable names. ${b} did so on ${c.all+c.right}. Their results differed on ${c.split}.` :
+    'No usable comparisons for this pair and feed. Try another selection.';
+  $('#pair-bars').replaceChildren(...(c.usable ? [
+    ['all','Both signalled a block'],['left',a+' only'],['right',b+' only'],['none','Neither signalled a block']
+  ].map(([key,text])=>h('button',{class:'pair-row',disabled:!c[key],
+    onclick:()=>inspect('pair',key,`${a} and ${b} · ${feed} · ${text}`)},
+    h('span',{},text),h('span',{class:'pair-track','aria-hidden':'true'},h('i',{style:'width:'+100*c[key]/c.usable+'%'})),
+    h('strong',{},`${c[key]} · ${pct(c[key]/c.usable)}`))) : []));
+  $('#pair-coverage').textContent=excluded(c)+(c.usable?' Choose a bar to inspect its rows.':'');
+  const comparisons=[...$('#feed').options].slice(1).map(option=>({
+    id:option.value, name:option.textContent,
+    sub:M.overlap(capture.rows.filter(r=>r.feed===option.value),ids)
+  }));
+  const first=comparisons.find(({sub})=>sub.left>sub.right);
+  const second=comparisons.find(({sub})=>sub.right>sub.left);
+  const contrast=$('#contrast');
+  contrast.replaceChildren();
+  if(first && second) {
+    const phrase=(entry,name)=>name+' had more signals on '+entry.name.split(' · ')[0]+
+      ' ('+Math.max(entry.sub.all+entry.sub.left,entry.sub.all+entry.sub.right)+' versus '+
+      Math.min(entry.sub.all+entry.sub.left,entry.sub.all+entry.sub.right)+' of '+entry.sub.usable+')';
+    contrast.append(h('strong',{},'The order switches by feed. '),phrase(first,a)+'. '+phrase(second,b)+'. ',
+      h('a',{href:'#compare'},'Inspect this pair'));
+  } else if(c.usable) {
+    contrast.append(h('strong',{},'How much overlap was there? '),
+      a+' and '+b+' both signalled a block on '+c.all+' of '+c.usable+' comparable names ('+feed+'). Exactly one signalled on '+c.split+'. ',
+      h('a',{href:'#compare'},'Inspect this pair'));
+  }
+  $('#by-feed').replaceChildren(...comparisons.map(({id,name,sub})=>{
+    const result=sub.usable ? `${a} · ${sub.all+sub.left}/${sub.usable} signals. ${b} · ${sub.all+sub.right}/${sub.usable}. They differed on ${sub.split}.` :
+      capture.feeds[id]?.status==='ok' ? 'No comparable names.' : 'Feed unavailable for this measurement.';
+    return h('div',{},h('strong',{},name),h('p',{},result));
+  }));
+  const link=new URL(location.pathname,location.origin);
+  for(const [key,value] of [['capture',displayedId],['left',ids[0]],['right',ids[1]],['feed',$('#feed').value]]) if(value) link.searchParams.set(key,value);
+  link.hash='compare';
+  $('#share-pair').href=link.href;
+  if($('#filter').value==='pair') $('#filter').value='all';
+  $('#filter option[value="pair"]').disabled=true;
+  for (const key of ['left','right']) $('#'+key).dataset.previous=$('#'+key).value;
+}
+function syncPairLink() {
+  // Only persist public filter IDs. Never include domain searches or live input.
+  const url=new URL(location.href);
+  if (!url.searchParams.has('left') && !url.searchParams.has('right')) return;
+  const saved=new URL($('#share-pair').href);
+  saved.hash=url.hash;
+  history.replaceState(null,'',saved);
+}
+for(const key of ['left','right','feed']) $('#'+key).addEventListener('change',()=>{
+  if($('#left').value===$('#right').value) {
+    const other=$(key==='left'?'#right':'#left');
+    other.value=$('#'+key).dataset.previous;
+  }
+  renderPair();
+  renderDomains();
+  syncPairLink();
+});
+
 function renderScore() {
   const s = capture.summary;
   const threatCount = capture.rows.filter(row => !row.control).length;
-  $('#score-lede').textContent = `${fmt.format(threatCount)} feed domains tested. Each fraction shows blocked domains out of the live domains with a usable answer for that filter.`;
+  $('#score-lede').textContent = `${fmt.format(threatCount)} feed domains tested. Each fraction counts block signals among that filter’s usable comparisons.`;
   const ops = [...new Set(s.map((x) => x.operator))];
   $('#scoreboard').replaceChildren(...ops.map((op) => h('div', { class: 'op' }, h('h3', {}, op), h('div', { class: 'bars' },
     ...s.filter((x) => x.operator === op).flatMap((x) => [
       h('span', { class: 'name', title: x.name }, x.name.includes('·') ? x.name.split('·').pop().trim() : x.name),
       h('div', { class: 'track', role: 'img', 'aria-label': `${x.name}: ${pct(x.rate)} blocked` }, h('div', { class: `fill ${x.level}`, style: `width:${Math.round((x.rate || 0) * 100)}%` })),
       h('span', { class: 'num' }, `${pct(x.rate)} · ${x.blocked}/${x.live}`,
-        x.unique !== null ? ` · ${x.unique} unique` : '',
+        x.unique !== null ? ` · ${x.unique} only here` : '',
+        threatCount-x.live-x.errors ? h('span',{},` · ${threatCount-x.live-x.errors} no baseline IP`) : '',
         x.errors ? h('span', { class: 'warn' }, ` · ${x.errors} failed`) : '',
         x.controlBlocks.length ? h('span', { class: 'warn', title: x.controlBlocks.join(', ') }, ` · ${x.controlBlocks.length} control blocked`) : ''),
     ])))));
@@ -48,10 +182,10 @@ function renderSpeed() {
   const rows = capture.resolvers.filter((r) => r.baseline && bt[r.id]);
   const anyNew = rows.some((r) => bt[r.id].blockedAtFirstCheck + bt[r.id].blockedLater + bt[r.id].notBlocked > 0);
   $('#speed-lede').textContent = anyNew
-    ? `Domains that first appeared in a feed after tracking began (${when(index.tracking_since)}), across ${fmt.format(index.tracked_domains)} domains seen in the last ${config.history_days} days. Captures run every six hours, so "first check" means within about six hours of the feed listing it.`
+    ? `History through ${when(index.built)}, independent of the date selector. This counts names first sampled after tracking began (${when(index.tracking_since)}) and seen within ${config.history_days} days. “First” means our first check. The median covers names with a recorded signal. Gaps, failures and names leaving the feed can hide later changes. Older history may count some DNS errors as signals under earlier rules.`
     : `Tracking began ${when(index.tracking_since)}. Block times appear once domains that are new since then have been checked in later captures.`;
   $('#speed').replaceChildren(
-    h('thead', {}, h('tr', {}, ...['Filter', 'Blocked at first check', 'Blocked later', 'Median hours to block', 'Not blocked yet'].map((t) => h('th', { scope: 'col' }, t)))),
+    h('thead', {}, h('tr', {}, ...['Filter', 'Signal at first check', 'First signal later', 'Median hours from first check', 'No recorded signal'].map((t) => h('th', { scope: 'col' }, t)))),
     h('tbody', {}, ...rows.map((r) => { const b = bt[r.id]; return h('tr', {}, h('td', {}, r.name), h('td', {}, fmt.format(b.blockedAtFirstCheck)), h('td', {}, fmt.format(b.blockedLater)), h('td', {}, b.medianHours === null ? '—' : b.medianHours.toFixed(1)), h('td', {}, fmt.format(b.notBlocked))); })));
 }
 
@@ -59,18 +193,24 @@ function renderDomains() {
   const filtered = capture.resolvers.filter((r) => r.baseline);
   const security = filtered.filter((r) => r.level === 'security');
   const mode = $('#filter').value, q = $('#search').value.trim().toLowerCase();
-  const isLive = (r) => filtered.some((x) => ['blocked', 'allowed'].includes(r.v[x.id]));
+  const ids=security.map(r=>r.id);
   const nBlocked = (r) => security.filter((x) => r.v[x.id] === 'blocked').length;
   const rows = capture.rows.filter((r) => {
     if (q && !r.domain.includes(q)) return false;
     if (mode === 'controls') return r.control;
     if (r.control) return false;
-    if (mode === 'missed') return isLive(r) && nBlocked(r) === 0;
-    if (mode === 'unique') return nBlocked(r) === 1;
+    if (mode === 'pair') return selectedFeed(r) && M.overlapGroup(r,pairIds())===pairGroup;
+    const group=M.overlapGroup(r,ids);
+    if (mode === 'missed') return group==='none';
+    if (mode === 'unanimous') return group==='all';
+    if (mode === 'split') return ['left','right','mixed'].includes(group);
+    if (mode === 'incomplete') return ['failed','noIP'].includes(group);
+    if (mode === 'unique') return !['failed','noIP'].includes(group) && nBlocked(r)===1;
     if (mode === 'offline') return filtered.every((x) => r.v[x.id] === 'offline');
     return true;
   });
-  $('#count').textContent = `${fmt.format(rows.length)} shown`;
+  $('#domain-scope').textContent=mode==='pair'?pairDescription:'';
+  $('#count').textContent = rows.length>500 ? 'First 500 of '+fmt.format(rows.length)+' matches' : `${fmt.format(rows.length)} shown`;
   $('#domains').replaceChildren(
     h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Domain'), h('th', { scope: 'col' }, 'Feed'), ...filtered.map((r) => h('th', { scope: 'col', title: r.name }, r.short || r.name)))),
     h('tbody', {}, ...rows.slice(0, 500).map((r) => h('tr', {}, h('td', { class: 'dom', title: r.domain }, r.domain), h('td', {}, r.feed), ...filtered.map((x) => cell(r.v[x.id]))))));
@@ -83,6 +223,10 @@ async function show(id) {
   try {
     const next=await getJson(`./data/captures/${encodeURIComponent(id)}.json`);
     if(ticket!==revision)return;
+    // Re-read the saved replies under one set of rules. Historical totals
+    // in index.block_times cannot be reconstructed from a single capture.
+    M.classifyRows(next.rows,next.resolvers,next.sinkholes||{});
+    next.summary=M.summarize(next.rows,next.resolvers);
     capture=next;
     displayedId=id;
   } catch {
@@ -94,16 +238,18 @@ async function show(id) {
       'Only the page summary is available. Reload to retry or use a live check below.');
     return;
   }
+  $('#archive-note').textContent='';
   $('#saved').disabled=false;
   if (id===index.captures[0].id) latestSinkholes=capture.sinkholes;
-  const feeds = Object.entries(capture.feeds).map(([k, v]) => `${k} ${v.status === 'ok' ? `(${v.domains})` : `unavailable: ${v.status}`}`).join(', ');
-  $('#capture-note').textContent = `Checked ${when(capture.captured)} · feeds: ${feeds}`;
+  const feeds = Object.entries(capture.feeds).map(([k, v]) => `${k} ${v.status === 'ok' ? `(${v.domains})` : 'unavailable'}`).join(', ');
+  $('#capture-note').textContent = `Checked ${when(capture.captured)} · feeds ${feeds}`;
   if ($('#result-saved')) { $('#result-saved').remove(); $('#live-status').textContent='Measurement changed. Select saved results again to compare this date.'; }
-  renderScore(); renderSpeed(); renderDomains();
+  renderScore(); renderSpeed(); findings(); renderDomains();
   const url = new URL(location.href);
-  if (id === index.captures[0].id) url.searchParams.delete('capture');
+  if (id === index.captures[0].id && initial.get('capture')!==id) url.searchParams.delete('capture');
   else url.searchParams.set('capture', id);
   if (url.href !== location.href) history.replaceState(null, '', url);
+  if(!$('#compare').hidden) syncPairLink();
 }
 
 // Keep each vantage point separate. A relay result must never fill a browser cell.
@@ -240,7 +386,13 @@ try {
     getJson('./data/captures/'+encodeURIComponent(index.captures[0].id)+'.json')
       .then(data=>{ latestSinkholes=data.sinkholes; }).catch(()=>{});
   }
+  const expired=wanted && sel.value!==wanted;
   await show(sel.value);
+  if (expired && capture) {
+    $('#archive-note').textContent='The requested date is unavailable. Showing '+when(capture.captured)+' instead.';
+    $('#capture-note').prepend('Requested date unavailable. ');
+  }
+  if (capture && ['#compare','#findings','#control-story','#score-title','#live-title','#domains-title'].includes(location.hash)) $(location.hash).scrollIntoView();
 } catch (e) {
   if (!config) $('#capture-note').textContent = 'Configuration failed to load.';
   else { $('#capture').replaceChildren(h('option', {}, 'Unavailable')); $('#capture-note').textContent = 'The measurement history could not be loaded. You can still use the domain check below.'; }
