@@ -1,7 +1,7 @@
 {
   "id": "shieldcheck",
   "title": "Shield Check",
-  "description": "Compare dated phishing and malware blocking results for CIRA Canadian Shield, Cloudflare and Quad9. Check individual domains and inspect the DNS replies.",
+  "description": "See where CIRA Canadian Shield, Cloudflare and Quad9 disagree on the same domains. Compare phishing and malware feeds, then inspect the DNS replies.",
   "category": "security",
   "tags": [
     "dns",

@@ -19,7 +19,7 @@ Threat feeds: the [OpenPhish](https://openphish.com/) community feed and [URLhau
 The date selector follows the last successfully displayed measurement if another date fails to load. A later selection takes priority over an earlier pending request. Unknown browser comparisons include a separate opt-in relay button and the number of unavailable comparisons.
 
 <!-- coolcode:guide -->
-Try the saved www.google.com example, then compare it from your browser. If CIRA or Quad9 shows Unknown, choose Check via CoolCode relay to request a separate comparison from Cloudflare’s network. Open a filter to see the replies, including any Google SafeSearch alias. Unknown means there is no usable comparison. A successful lookup cannot establish that a website is safe.
+Choose two filters and switch between OpenPhish and URLhaus. The comparison counts only domains with usable replies from both filters. Select a bar to see which names both flagged, only one flagged or neither flagged. Share the dated comparison while it remains in the archive. For a familiar example, open the saved www.google.com replies and look for a SafeSearch alias. Try the browser check. If it shows Unknown, the comparison was inconclusive. The optional CoolCode relay sends the hostname for a separate check from Cloudflare’s network. A successful lookup cannot establish that a site is safe.
 <!-- /coolcode:guide -->
 
 The opening comparison uses only feed names with a usable verdict from every security profile. Select an agreement count to inspect its rows. A failed or missing comparison excludes the name first. Among the remaining names, a missing baseline IPv4 address excludes it separately. Control names are outside both totals.
