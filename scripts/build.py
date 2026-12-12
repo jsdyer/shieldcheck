@@ -41,6 +41,37 @@ def metadata(root=ROOT):
     return tool
 
 
+def check_archive(stage):
+    """Check the complete output, including files addressable without the UI."""
+    config = json.loads((stage / "config.json").read_text())
+    for feed in config["feeds"]:
+        if feed["id"] != "urlhaus" or urlsplit(feed["url"]).netloc != "urlhaus-api.abuse.ch":
+            raise ValueError("Unapproved feed in configuration")
+    data = stage / "data"
+    if not data.exists():
+        return
+    index = json.loads((data / "index.json").read_text())
+    if index.get("schema") != "dns-captures-v2":
+        raise ValueError("Legacy archive")
+    expected = {data / "index.json"}
+    for entry in index["captures"]:
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}", entry["id"]):
+            raise ValueError("Unexpected measurement ID")
+        path = data / "captures" / (entry["id"] + ".json")
+        expected.add(path)
+        sample = json.loads(path.read_text())
+        if sample.get("schema") != index["schema"]:
+            raise ValueError("Legacy measurement")
+        for feeds in (sample.get("feeds", {}), entry.get("feeds", {})):
+            if set(feeds) - {"urlhaus"}:
+                raise ValueError("Unapproved feed in archive")
+        for row in sample["rows"]:
+            if row["feed"] != ("control" if row.get("control") else "urlhaus"):
+                raise ValueError("Unapproved measurement source")
+    if expected != {p for p in data.rglob("*") if p.is_file()}:
+        raise ValueError("Unlisted measurement file")
+
+
 def capture_summary(data):
     """Render only aggregate results from the same saved measurement the explorer opens."""
     index_path = data / "index.json"
@@ -56,6 +87,9 @@ def capture_summary(data):
     sample = json.loads((data / "captures" / f"{capture_id}.json").read_text())
     stamp = datetime.fromisoformat(sample["captured"].replace("Z", "+00:00")).astimezone(timezone.utc)
     heading = f'{newest["domains"]:,} feed domains tested on {stamp:%B %d, %Y at %H:%M UTC}.'
+    if not newest["domains"]:
+        return (f'{len(sample["rows"])} familiar sites checked on {stamp:%B %d, %Y at %H:%M UTC}. '
+                'No usable URLhaus sample for this measurement.'), ""
     rows = []
     for provider in sample["summary"]:
         if provider["level"] == "security":
@@ -76,6 +110,7 @@ def build(root=ROOT):
     with tempfile.TemporaryDirectory(prefix="coolcode-tool-") as temporary:
         stage = Path(temporary) / "site"
         shutil.copytree(web, stage)
+        check_archive(stage)
         index = stage / "index.html"
         page = index.read_text(encoding="utf-8")
         for token, key in {"TITLE": "title", "DESCRIPTION": "description", "TOOL_ID": "id", "SOURCE_URL": "source"}.items():

@@ -1,7 +1,7 @@
 {
   "id": "shieldcheck",
   "title": "Shield Check",
-  "description": "See where CIRA Canadian Shield, Cloudflare and Quad9 disagree on the same domains. Compare phishing and malware feeds, then inspect the DNS replies.",
+  "description": "Compare CIRA Canadian Shield, Cloudflare and Quad9 on familiar sites or your own hostnames. Inspect their DNS replies side by side.",
   "category": "security",
   "tags": [
     "dns",
@@ -9,7 +9,6 @@
     "canadian shield",
     "cloudflare",
     "quad9",
-    "phishing",
     "malware",
     "doh",
     "protective dns",
@@ -22,7 +21,7 @@
   "access": "browser",
   "data_info": {
     "mode": "mixed",
-    "detail": "Six-hourly measurements use OpenPhish and URLhaus when available. Check a hostname directly, through the optional CoolCode relay or in the selected saved sample.",
+    "detail": "Every six hours Shield Check measures a fixed list of familiar sites and, when available, a separate URLhaus sample. Check a hostname directly, through the optional CoolCode relay or in a saved sample.",
     "cadence": "Every 6 hours"
   }
 }

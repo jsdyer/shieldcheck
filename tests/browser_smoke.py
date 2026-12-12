@@ -99,7 +99,7 @@ def main():
                 assert page.locator("#capture option").count() == 2
                 assert "Checked" in page.locator("#capture-note").inner_text()
                 assert page.locator("#scoreboard .track").count() == len([r for r in CONFIG["resolvers"] if r.get("baseline")])
-                assert "25 feed domains tested" in page.locator("#score-lede").inner_text()
+                assert "25 URLhaus names tested" in page.locator("#score-lede").inner_text()
                 assert not urlparse(page.url).query
                 assert "1 control blocked" in page.locator("#scoreboard").inner_text()
                 assert page.locator("#domains tbody tr").count() == 25
@@ -108,18 +108,22 @@ def main():
                 assert "16 of 22" in page.inner_text("#agreement")
                 assert "1 with a failed" in page.inner_text("#coverage")
                 assert "2 without an unfiltered" in page.inner_text("#coverage")
-                assert "order switches" in page.inner_text("#contrast")
+                assert "How much overlap" in page.inner_text("#contrast")
                 page.locator("#breakdown button").nth(1).click()
                 assert page.locator("#domains tbody tr").count() == 16
                 page.locator("#coverage button").click()
                 assert page.locator("#domains tbody tr").count() == 3
-                page.select_option("#feed", "openphish")
-                assert "7 of 12" in page.inner_text("#pair-summary")
+                page.select_option("#feed", "control")
+                page.locator("#pair-bars button").nth(3).click()
+                assert page.locator("#domains tbody tr").count() > 0
+                assert ".test" not in page.inner_text("#domains")
+                page.select_option("#feed", "urlhaus")
+                assert "12 of 22" in page.inner_text("#pair-summary")
                 page.locator("#pair-bars button").nth(1).click()
-                assert page.locator("#domains tbody tr").count() == 2
+                assert page.locator("#domains tbody tr").count() == 6
                 assert "CIRA Protected only" in page.inner_text("#domain-scope")
                 link = page.get_attribute("#share-pair","href")
-                assert "capture=2026-11-23T18" in link and "feed=openphish" in link
+                assert "capture=2026-11-23T18" in link and "feed=urlhaus" in link
                 page.select_option("#right","cira-protected")
                 assert page.input_value("#left")=="quad9"
                 page.select_option("#right","cira-family")
@@ -209,12 +213,25 @@ def main():
                 assert len(forwarded) == 1
                 page.goto(link)
                 page.wait_for_selector("#pair-bars button")
-                assert page.input_value("#feed")=="openphish"
+                assert page.input_value("#feed")=="urlhaus"
                 assert page.input_value("#right")=="quad9"
                 assert page.input_value("#capture")=="2026-11-23T18"
                 page.goto(link.replace("2026-11-23T18","2000-01-01T00"))
                 page.wait_for_function("document.querySelector('#archive-note').textContent.includes('unavailable')")
                 assert len(forwarded)==1
+                fixtures = Path(temporary) / "controls"
+                fixtures.mkdir()
+                shutil.copyfile(ROOT / "tests/fixtures/sim/answers.json", fixtures / "answers.json")
+                subprocess.run(["node", str(ROOT / "scripts/capture.mjs"), "--fixtures", str(fixtures),
+                                "--cache", str(fixtures), "--out", str(site / "data"), "--now", "2026-11-24T00:00:00Z"],
+                               check=True, capture_output=True)
+                page.goto(f"http://127.0.0.1:{server.server_port}/shieldcheck/")
+                page.wait_for_selector("#pair-bars button")
+                assert "Familiar sites only" in page.inner_text("#capture-note")
+                assert "familiar sites tested" in page.inner_text("#score-lede")
+                assert page.input_value("#feed") == "control"
+                assert page.locator("#domains tbody tr").count() == len(CONFIG["controls"])
+                assert not page.is_visible("#speed-title")
                 assert not errors, errors
                 browser.close()
             print("Browser checks passed: subpath, captures, scoreboard, filters, safe text, live check and mobile layout")

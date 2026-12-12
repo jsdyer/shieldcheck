@@ -12,3 +12,18 @@
 "3000009","2026-11-23 10:00:00","http://payload9.malware-host.test/bin.sh","online","2026-11-23 11:00:00","malware_download","elf,mirai","https://urlhaus.abuse.ch/url/3000009/","reporter"
 "3000010","2026-11-23 10:00:00","http://payload10.malware-host.test/bin.sh","online","2026-11-23 11:00:00","malware_download","elf,mirai","https://urlhaus.abuse.ch/url/3000010/","reporter"
 "3000011","2026-11-23 10:00:00","http://secure-login1.example-phish.test/also-in-phish","online","2026-11-23 11:00:00","malware_download","elf,mirai","https://urlhaus.abuse.ch/url/3000011/","reporter"
+# Additional synthetic names
+secure-login2.example-phish.test
+secure-login3.example-phish.test
+secure-login4.example-phish.test
+secure-login5.example-phish.test
+secure-login6.example-phish.test
+secure-login7.example-phish.test
+secure-login8.example-phish.test
+secure-login9.example-phish.test
+secure-login10.example-phish.test
+secure-login11.example-phish.test
+secure-login12.example-phish.test
+secure-login13.example-phish.test
+secure-login14.example-phish.test
+phish-dupe1.test

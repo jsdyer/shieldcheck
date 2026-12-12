@@ -1,8 +1,8 @@
 # Shield Check
 
-Compare how well filtering DNS services block fresh phishing and malware domains, including CIRA Canadian Shield. Published at **https://coolcode.ca/shieldcheck/**.
+Compare DNS filtering on familiar sites, a separate URLhaus sample when available and public hostnames you enter. Published at **https://coolcode.ca/shieldcheck/**.
 
-Every six hours a GitHub Actions job takes the newest domains from two public threat feeds and resolves each one through every filtering service and through the same operator's unfiltered service. With a resolving baseline, NXDOMAIN, an empty successful answer, explicit filtering errors, null addresses and suspected block pages count as block signals. DNS failures such as SERVFAIL or REFUSED alone are inconclusive. Earlier saved measurements retain their original classification rules, which could count these failures as blocks.
+Every six hours a GitHub Actions job takes a fixed list of familiar sites plus an optional sample from URLhaus and resolves each one through every filtering service and through the same operator's unfiltered service. With a resolving baseline, NXDOMAIN, an empty successful answer, explicit filtering errors, null addresses and suspected block pages count as block signals. DNS failures such as SERVFAIL or REFUSED alone are inconclusive.
 
 | Operator | Unfiltered (baseline) | Filtered |
 |---|---|---|
@@ -10,21 +10,23 @@ Every six hours a GitHub Actions job takes the newest domains from two public th
 | Cloudflare | 1.1.1.1 | 1.1.1.2 Malware, 1.1.1.3 Family |
 | Quad9 | 9.9.9.10 | 9.9.9.9 Threat blocking |
 
-Threat feeds: the [OpenPhish](https://openphish.com/) community feed and [URLhaus](https://urlhaus.abuse.ch/) (abuse.ch, recent malware URLs). A control list of well-known legitimate sites catches false positives.
+The control list helps identify unexpected filtering. [URLhaus](https://urlhaus.abuse.ch/) supplies a separate sample of names from recent malware URLs.
 
-**URLhaus needs a free abuse.ch key.** Create an account at https://auth.abuse.ch/, generate an Auth-Key, and save it in this repository under **Settings → Secrets and variables → Actions → New repository secret** as `ABUSECH_AUTH_KEY`. Without it, captures still run on OpenPhish alone and the capture note says the URLhaus feed needs the key.
+OpenPhish is suspended pending permission. Do not ingest or republish it or restore the previous mixed archive. The new cache starts empty, including the first-signal history. The build checks even unlinked capture files.
+
+**URLhaus needs a free abuse.ch key.** Create an account at https://auth.abuse.ch/, generate an Auth-Key, and save it in this repository under **Settings → Secrets and variables → Actions → New repository secret** as `ABUSECH_AUTH_KEY`. If URLhaus is unavailable or too few names resolve, only the familiar sites are shown. They do not measure malware detection.
 
 ## Reading the results
 
 The date selector follows the last successfully displayed measurement if another date fails to load. A later selection takes priority over an earlier pending request. Unknown browser comparisons include a separate opt-in relay button and the number of unavailable comparisons.
 
 <!-- coolcode:guide -->
-Choose two filters and switch between OpenPhish and URLhaus. The comparison counts only domains with usable replies from both filters. Select a bar to see which names both flagged, only one flagged or neither flagged. Share the dated comparison while it remains in the archive. For a familiar example, open the saved www.google.com replies and look for a SafeSearch alias. Try the browser check. If it shows Unknown, the comparison was inconclusive. The optional CoolCode relay sends the hostname for a separate check from Cloudflare’s network. A successful lookup cannot establish that a site is safe.
+Compare two filters on familiar sites or, when available, a separate URLhaus sample. The comparison counts only domains with usable replies from both filters. Select a bar to see which names both flagged, only one flagged or neither flagged. Share the dated comparison while it remains in the archive. For a familiar example, open the saved www.google.com replies and look for a SafeSearch alias. Try the browser check. If it shows Unknown, the comparison was inconclusive. The optional CoolCode relay sends the hostname for a separate check from Cloudflare’s network. A successful lookup cannot establish that a site is safe.
 <!-- /coolcode:guide -->
 
-The opening comparison uses only feed names with a usable verdict from every security profile. Select an agreement count to inspect its rows. A failed or missing comparison excludes the name first. Among the remaining names, a missing baseline IPv4 address excludes it separately. Control names are outside both totals.
+The opening comparison uses URLhaus names, or familiar sites when the sample is unavailable, with a usable verdict from every security profile. Select an agreement count to inspect its rows. A failed or missing comparison excludes the name first. Among the remaining names, a missing baseline IPv4 address excludes it separately. The two samples are never pooled.
 
-[Compare two filters](https://coolcode.ca/shieldcheck/#compare) to see overlap and differences on exactly the same names. Choose a single feed or compare the feed summaries. When the order reverses across feeds, the page highlights both denominators. These samples cannot establish an overall provider ranking. The dated link shares the capture and public filter choices. It leaves private input and domain searches out. If a capture expires, the page identifies the replacement.
+[Compare two filters](https://coolcode.ca/shieldcheck/#compare) to see overlap and differences on exactly the same names. The sample selector keeps the two groups separate. These samples cannot establish an overall provider ranking. The dated link shares the capture and public filter choices. It leaves private input and domain searches out. If a capture expires, the page identifies the replacement.
 
 Individual scores use each filter’s own usable comparisons. “Only here” requires usable comparisons without signals on every other security profile. The explorer reclassifies earlier saved DNS replies under the current rules. Archived files and the separate first-signal history retain their original classifications. A missing signal in that history can reflect failed queries, missed checks or a name leaving the sample. The history always uses the latest build. Check control-list flags with the provider before calling them false positives.
 
@@ -52,12 +54,12 @@ Everything is in **`web/config.json`**:
 | Key | Meaning |
 |---|---|
 | `resolvers` | Each DNS-over-HTTPS service: `id`, `name`, `short` (column label), `operator`, `url`, and either `"role": "baseline"` or `"baseline": "<id of its unfiltered sibling>"` with `"level": "security"` or `"family"`. |
-| `feeds` | Threat feeds: `id`, `name`, `url` (plain lists with one URL or host per line, or CSV with a URL column), `kind`, `max_domains` per capture, and optional `secret`: the name of a repository secret substituted for `{NAME}` in the URL. Add it to the workflow's `env:` too. |
+| `feeds` | Threat feeds: `id`, `name`, `url` (plain lists with one URL or host per line, or CSV with a URL column), `kind`, `max_domains` per capture, and optional `secret`: the name of a repository secret substituted for `{NAME}` in the URL. The collector accepts only the approved URLhaus endpoint. |
 | `controls` | Legitimate domains that should never be blocked. |
 | `skip_suffixes` | Shared platforms to leave out. |
 | `sinkhole_min_domains`, `concurrency`, `timeout_ms` | Detection threshold and query limits. |
 | `keep_captures` (default 120 = 30 days), `history_days` | Retention. |
-| `min_live_domains` | A capture with fewer live feed domains than this is rejected and not published. |
+| `min_live_domains` | Minimum resolved URLhaus names to include a sample. A smaller sample is discarded. |
 | `live_max_domains` | Cap on the in-browser check. |
 
 To add a service, append it to `resolvers` and point `baseline` at an unfiltered sibling (add one if needed). For example:
@@ -69,7 +71,7 @@ To add a service, append it to `resolvers` and point `baseline` at an unfiltered
 
 Direct and scheduled lookups need no code changes (`tests/model.test.mjs` covers an extra resolver). Add the same resolver to the Worker allowlist for relay support. Configuration changes apply from the next capture. Earlier captures keep the services and feeds they were taken with.
 
-**Refresh and publish:** a push to `main` runs the tests, takes a capture and deploys. Scheduled runs repeat every six hours. To capture without pushing, use **Actions → Browser tool · Check and publish → Run workflow**. If no feed domains resolve, or every unfiltered service fails, the run stops and the last good deployment stays live. Captures and the block-time history persist in the Actions cache.
+**Refresh and publish:** a push to `main` runs the tests, takes a capture and deploys. Scheduled runs repeat every six hours. To capture without pushing, use **Actions → Browser tool · Check and publish → Run workflow**. If the URLhaus sample is too small, publish only the controls with baseline replies. If no baseline can resolve a single name in that fallback, the last good deployment stays live. Captures and the block-time history persist in a separate dns-captures-v2 Actions cache.
 
 ## Develop and test
 

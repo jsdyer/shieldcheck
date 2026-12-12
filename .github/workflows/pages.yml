@@ -32,9 +32,9 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: actions/cache@v4
         with:
-          path: .cache
-          key: shieldcheck-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: shieldcheck-
+          path: .cache/dns-captures-v2
+          key: dns-captures-v2-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: dns-captures-v2-
       - name: Take a capture
         if: github.event_name != 'pull_request'
         env:

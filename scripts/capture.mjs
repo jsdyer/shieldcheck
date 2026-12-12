@@ -19,10 +19,17 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const opt = (n) => (args.includes(n) ? args[args.indexOf(n) + 1] : null);
 const fixtures = opt('--fixtures') ? path.resolve(opt('--fixtures')) : null;
-const CACHE = path.resolve(opt('--cache') || path.join(ROOT, '.cache', 'shieldcheck'));
+const schema = 'dns-captures-v2';
+const CACHE = path.join(path.resolve(opt('--cache') || path.join(ROOT, '.cache')), schema);
 const OUT = path.resolve(opt('--out') || path.join(ROOT, 'web', 'data'));
 const now = opt('--now') ? new Date(opt('--now')) : new Date();
 const config = JSON.parse(await readFile(path.join(ROOT, 'web', 'config.json'), 'utf8'));
+// Changing a feed requires an explicit review before any requests run.
+for (const feed of config.feeds) {
+  if (feed.id !== 'urlhaus' || new URL(feed.url).origin !== 'https://urlhaus-api.abuse.ch') {
+    throw new Error('Unapproved feed in configuration');
+  }
+}
 const UA = { 'User-Agent': 'coolcode.ca/shieldcheck (github.com/jsdyer/shieldcheck)' };
 
 // Offline mode: feeds come from <fixtures>/<feed id>.txt and resolver answers from <fixtures>/answers.json.
@@ -47,7 +54,7 @@ async function feedText(feed) {
     if (!key) throw new Error(`needs the ${feed.secret} repository secret`);
     url = url.replace(`{${feed.secret}}`, encodeURIComponent(key));
   }
-  const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(30000) });
+  const res = await fetch(url, { headers: UA, redirect: 'error', signal: AbortSignal.timeout(30000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.text();
 }
@@ -55,17 +62,18 @@ async function feedText(feed) {
 // 1. Feeds → domains
 const feeds = {};
 const rows = [];
+const controls = new Set(config.controls.map(M.hostOf));
 const seen = new Set();
 for (const feed of config.feeds) {
   try {
     const { hosts, skipped } = M.parseFeed(await feedText(feed), { max: feed.max_domains, skip: config.skip_suffixes });
-    const fresh = hosts.filter((h) => !seen.has(h));
+    const fresh = hosts.filter((h) => !controls.has(h) && !seen.has(h));
     fresh.forEach((h) => { seen.add(h); rows.push({ domain: h, feed: feed.id, answers: {} }); });
     feeds[feed.id] = { status: 'ok', domains: fresh.length, skipped_shared: skipped };
     console.log(`✓ feed ${feed.id}: ${fresh.length} domains (${skipped} on shared platforms skipped)`);
-  } catch (e) {
-    feeds[feed.id] = { status: String(e.message).slice(0, 160), domains: 0 };
-    console.error(`✗ feed ${feed.id}: ${e.message}`);
+  } catch {
+    feeds[feed.id] = { status: 'unavailable', domains: 0 };
+    console.warn(`Feed ${feed.id} unavailable`);
   }
 }
 for (const c of config.controls) {
@@ -90,13 +98,26 @@ h2Fetch.close();
 
 // 3. Classify and summarise.
 const resolvers = config.resolvers.map(({ id, name, short, operator, role, baseline, level }) => ({ id, name, short, operator, role, baseline, level }));
+// Never count familiar sites as feed names. Drop an undersized sample
+// before computing anything, including sinkholes and first-signal times.
+const controlsOnly = M.validateCapture({ rows, resolvers, captured: now.toISOString() }, config.min_live_domains).length > 0;
+if (controlsOnly) {
+  const baseline = resolvers.filter(r => r.role === 'baseline');
+  rows.splice(0, rows.length, ...rows.filter(r => r.control));
+  if (!rows.some(row => baseline.some(r => row.answers[r.id]?.s === 'R'))) {
+    console.error('No baseline resolved a control, keeping the last good deployment.');
+    process.exit(1);
+  }
+  for (const id of Object.keys(feeds)) feeds[id] = { status: 'unavailable', domains: 0 };
+  console.warn('Insufficient feed coverage. Publishing familiar sites only.');
+}
 const sinkholes = M.detectSinkholes(rows, resolvers, config.sinkhole_min_domains);
 M.classifyRows(rows, resolvers, sinkholes);
 const capture = {
-  captured: now.toISOString(), id: M.slotId(now.toISOString()), resolvers, feeds, sinkholes,
+  schema, captured: now.toISOString(), id: M.slotId(now.toISOString()), resolvers, feeds, sinkholes,
   summary: M.summarize(rows, resolvers), rows,
 };
-const problems = M.validateCapture(capture, config.min_live_domains);
+const problems = M.validateCapture(capture, controlsOnly ? 0 : config.min_live_domains);
 if (problems.length) {
   console.error(`Capture rejected, keeping the last good deployment:\n- ${problems.join('\n- ')}`);
   process.exit(1);
@@ -109,6 +130,7 @@ let history = {}, index = [], tracking = capture.captured;
 try { history = JSON.parse(await readFile(path.join(CACHE, 'history.json'), 'utf8')); } catch { /* first run */ }
 try { index = JSON.parse(await readFile(path.join(CACHE, 'index.json'), 'utf8')); } catch { /* first run */ }
 try { tracking = JSON.parse(await readFile(path.join(CACHE, 'tracking.json'), 'utf8')).since; } catch { /* first run */ }
+if (Object.values(history).some(row => row.feed !== 'urlhaus')) throw new Error('Unexpected source in history');
 history = M.updateHistory(history, rows, capture.captured, config.history_days);
 await writeFile(path.join(CACHE, 'captures', `${capture.id}.json`), JSON.stringify(capture));
 const entry = {
@@ -130,7 +152,7 @@ const published = kept.filter((e) => present.has(`${e.id}.json`));
 for (const e of published) await copyFile(path.join(CACHE, 'captures', `${e.id}.json`), path.join(OUT, 'captures', `${e.id}.json`));
 const filteredIds = resolvers.filter((r) => r.baseline).map((r) => r.id);
 await writeFile(path.join(OUT, 'index.json'), JSON.stringify({
-  built: now.toISOString(), tracking_since: tracking, captures: published,
+  schema, built: now.toISOString(), tracking_since: tracking, captures: published,
   block_times: M.blockTimes(history, filteredIds, tracking), tracked_domains: Object.keys(history).length,
 }, null, 1));
 console.log(`Published ${published.length} capture(s); newest ${capture.id}.`);

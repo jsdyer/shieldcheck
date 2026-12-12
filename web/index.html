@@ -14,7 +14,7 @@
   <a class="skip" href="#main">Skip to content</a>
   <header><a class="tool-name" href="./">{{TITLE}}</a><a href="https://coolcode.ca/">CoolCode.ca</a><a href="{{SOURCE_URL}}">Source &amp; instructions ↗</a></header>
   <main id="main">
-    <h1>Compare phishing and malware DNS filters</h1>
+    <h1>Compare DNS filters on the same sites</h1>
     <p class="intro">{{DESCRIPTION}}</p>
     <p class="small"><a href="#live-title">Check a domain</a> · <a href="#compare">Compare two filters</a> · <a href="#score-title">All scores</a> · <a href="#domains-title">Inspect the sample</a></p>
 
@@ -39,15 +39,13 @@
         <div class="pair-controls">
           <label>First filter<select id="left"></select></label>
           <label>Second filter<select id="right"></select></label>
-          <label>Feed<select id="feed"></select></label>
+          <label>Sample<select id="feed"></select></label>
         </div>
         <p class="notice" id="archive-note" role="status"></p>
         <p id="pair-summary" role="status"></p>
         <div id="pair-bars"></div>
         <p class="small" id="pair-coverage"></p>
-        <h3>Does the pattern change by feed?</h3>
-        <div id="by-feed"></div>
-        <p class="small">Each line uses the names both filters could assess in that feed. Feed sizes and the mix of sites change over time. Shared hosting platforms can be excluded from sampling.</p>
+        <p class="small">Familiar sites help reveal unexpected filtering. When available, a separate <a href="https://urlhaus.abuse.ch/">URLhaus</a> sample covers names seen in recent malware reports.</p>
         <a id="share-pair">Link to this dated comparison</a>
         <span class="small">Available while this measurement stays in the archive.</span>
       </div>
@@ -98,7 +96,7 @@
       <div class="filters">
         <label for="filter">Show</label>
         <select id="filter">
-          <option value="all">All threat domains</option>
+          <option value="all">All names</option>
           <option value="missed">No security signals, all comparisons usable</option>
           <option value="unique">One security signal, all comparisons usable</option>
           <option value="split">Security filters disagree, all comparisons usable</option>

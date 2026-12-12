@@ -110,13 +110,13 @@ export function classifyRows(rows, resolvers, sinkholes) {
 }
 
 /** Per filtered resolver: how many live threat domains it blocked, unique catches, and control false positives. */
-export function summarize(rows, resolvers) {
+export function summarize(rows, resolvers, controlsOnly = false) {
   const filtered = resolvers.filter((r) => r.baseline);
-  const threats = rows.filter((r) => !r.control);
   const controls = rows.filter((r) => r.control);
+  const sample = controlsOnly ? controls : rows.filter((r) => !r.control);
   const security = filtered.filter((r) => r.level === 'security').map((r) => r.id);
   return filtered.map((r) => {
-    const live = threats.filter((t) => ['blocked', 'allowed'].includes(t.v[r.id]));
+    const live = sample.filter((t) => ['blocked', 'allowed'].includes(t.v[r.id]));
     const blocked = live.filter((t) => t.v[r.id] === 'blocked');
     const unique = r.level === 'security'
       ? blocked.filter((t) => security.every((o) => o === r.id || t.v[o] === 'allowed')).length
@@ -124,7 +124,7 @@ export function summarize(rows, resolvers) {
     return {
       id: r.id, name: r.name, short: r.short || r.name, operator: r.operator, level: r.level,
       live: live.length, blocked: blocked.length, rate: live.length ? blocked.length / live.length : null,
-      unique, errors: threats.filter((t) => t.v[r.id] === 'error').length,
+      unique, errors: sample.filter((t) => t.v[r.id] === 'error').length,
       controlBlocks: controls.filter((c) => c.v[r.id] === 'blocked').map((c) => c.domain),
     };
   });
@@ -197,9 +197,9 @@ export function overlapGroup(row, ids) {
   return ids.length === 2 ? (values[0] === 'blocked' ? 'left' : 'right') : 'mixed';
 }
 
-export function overlap(rows, ids) {
+export function overlap(rows, ids, controlsOnly = false) {
   const counts = {all:0, left:0, right:0, mixed:0, none:0, failed:0, noIP:0};
-  for (const row of rows) if (!row.control) counts[overlapGroup(row, ids)]++;
+  for (const row of rows) if (Boolean(row.control) === controlsOnly) counts[overlapGroup(row, ids)]++;
   const split = counts.left + counts.right + counts.mixed;
   return {...counts, split, usable:counts.all + split + counts.none};
 }

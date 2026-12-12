@@ -48,16 +48,34 @@ class BuildTests(unittest.TestCase):
                 self.assertEqual(f'https://coolcode.ca/report/?tool={slug}' in page, enabled)
                 self.assertNotIn("{{", page)
 
+    def test_archive_rejects_legacy_history_unlisted_files_and_mixed_captures(self):
+        data = self.root / "web/data"
+        shutil.rmtree(data, ignore_errors=True)
+        (data / "captures").mkdir(parents=True)
+        index = data / "index.json"
+        index.write_text(json.dumps({"captures": []}))
+        with self.assertRaisesRegex(ValueError, "Legacy archive"):
+            build(self.root)
+        index.write_text(json.dumps({"schema": "dns-captures-v2", "captures": []}))
+        bad = data / "captures/2026-11-30T18.json"
+        bad.write_text(json.dumps({"schema": "dns-captures-v2", "rows": [{"feed": "openphish"}]}))
+        with self.assertRaisesRegex(ValueError, "Unlisted"):
+            build(self.root)
+        index.write_text(json.dumps({"schema": "dns-captures-v2", "captures": [{"id": bad.stem}]}))
+        with self.assertRaisesRegex(ValueError, "Unapproved"):
+            build(self.root)
+
     def test_static_comparison_uses_saved_security_totals(self):
         data = self.root / "web/data"
+        shutil.rmtree(data, ignore_errors=True)
         (data / "captures").mkdir(parents=True, exist_ok=True)
         capture_id = "2026-11-30T18"
-        (data / "index.json").write_text(json.dumps({"captures": [{"id": capture_id, "domains": 12}]}))
+        (data / "index.json").write_text(json.dumps({"schema": "dns-captures-v2", "captures": [{"id": capture_id, "domains": 12}]}))
         (data / "captures" / f"{capture_id}.json").write_text(json.dumps({
-            "captured": "2026-11-30T18:00:00Z",
+            "schema": "dns-captures-v2", "captured": "2026-11-30T18:00:00Z",
             "summary": [{"level": "security", "name": "Filter A", "blocked": 3, "live": 9},
                         {"level": "security", "name": "Filter B", "blocked": 0, "live": 0}],
-            "rows": [{"domain": "excluded.invalid"}]
+            "rows": [{"domain": "excluded.invalid", "feed": "urlhaus"}]
         }))
         build(self.root)
         page = (self.root / "dist/index.html").read_text()

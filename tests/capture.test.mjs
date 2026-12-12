@@ -15,8 +15,8 @@ test('captures accumulate, and a domain new since tracking began gets a block ti
   const cache = path.join(dir, 'cache'), out = path.join(dir, 'out');
   const sim2 = path.join(dir, 'sim2'), sim3 = path.join(dir, 'sim3');
   cpSync(SIM, sim2, { recursive: true });
-  // Capture 2: a new phishing domain appears, resolving everywhere.
-  writeFileSync(path.join(sim2, 'openphish.txt'), `${readFileSync(path.join(SIM, 'openphish.txt'), 'utf8')}https://fresh-scam.example-phish.test/x\n`);
+  // Capture 2: a new sample domain appears, resolving everywhere.
+  writeFileSync(path.join(sim2, 'urlhaus.txt'), `${readFileSync(path.join(SIM, 'urlhaus.txt'), 'utf8')}https://fresh-scam.example-phish.test/x\n`);
   const a2 = JSON.parse(readFileSync(path.join(SIM, 'answers.json'), 'utf8'));
   for (const r of Object.keys(a2)) a2[r]['fresh-scam.example-phish.test'] = { addresses: ['198.51.100.99'] };
   writeFileSync(path.join(sim2, 'answers.json'), JSON.stringify(a2));
@@ -41,14 +41,27 @@ test('captures accumulate, and a domain new since tracking began gets a block ti
   assert.ok(cap.rows.every((r) => r.control || !r.domain.endsWith('google.com')));
 });
 
-test('feeds that fail entirely leave nothing published and exit non-zero', () => {
+test('feed failure publishes controls only and never imports a legacy cache', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'shield-'));
   const fx = path.join(dir, 'sim');
   cpSync(SIM, fx, { recursive: true });
-  writeFileSync(path.join(fx, 'openphish.txt'), '');
   writeFileSync(path.join(fx, 'urlhaus.txt'), '# nothing today\n');
   const out = path.join(dir, 'out');
-  const r = run(['--fixtures', fx, '--cache', path.join(dir, 'cache'), '--out', out]);
+  writeFileSync(path.join(dir, 'history.json'), JSON.stringify({'legacy.test': {feed: 'openphish'}}));
+  const r = run(['--fixtures', fx, '--cache', dir, '--out', out]);
+  assert.equal(r.status, 0, r.stderr);
+  const index = JSON.parse(readFileSync(path.join(out, 'index.json')));
+  assert.equal(index.captures[0].domains, 0);
+  assert.equal(index.tracked_domains, 0);
+  const capture = JSON.parse(readFileSync(path.join(out, 'captures', index.captures[0].id + '.json')));
+  assert.ok(capture.rows.length && capture.rows.every(row => row.control && row.feed === 'control'));
+});
+
+test('missing baseline results still fail without publishing', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'shield-'));
+  writeFileSync(path.join(dir, 'answers.json'), '{}');
+  const out = path.join(dir, 'out');
+  const r = run(['--fixtures', dir, '--cache', dir, '--out', out]);
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /keeping the last good deployment/);
   assert.throws(() => readdirSync(out));
@@ -57,6 +70,7 @@ test('feeds that fail entirely leave nothing published and exit non-zero', () =>
 test('keyed feeds name their secret, and no key is stored in config.json', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'shield-'));
   const cfg = JSON.parse(readFileSync(path.join(ROOT, 'web', 'config.json'), 'utf8'));
+  assert.deepEqual(cfg.feeds.map(f => f.id), ['urlhaus']);
   assert.equal(cfg.feeds.find((f) => f.id === 'urlhaus').secret, 'ABUSECH_AUTH_KEY');
   assert.ok(!JSON.stringify(cfg).match(/[0-9a-f]{40,}/), 'no keys in config');
 });
