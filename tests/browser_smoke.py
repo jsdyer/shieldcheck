@@ -190,13 +190,25 @@ def main():
                 direct.locator("summary").first.click()
                 assert "cannot tell" in direct.inner_text()
                 assert not forwarded
+                evidence = page.locator("#evidence")
+                assert evidence.locator(".gap").count() == 2
+                assert "Browser could not read" in evidence.inner_text()
+                assert "2026" in evidence.locator(".gap").first.locator("dd").nth(1).inner_text()
+                assert "No relay result" in evidence.inner_text()
                 page.click("#retry-relay")
+                assert page.inner_text("#relay-names") == "www.google.com"
+                page.keyboard.press("Escape")
+                assert not forwarded and not page.is_visible("#relay-dialog")
+                page.click("#relay")
+                page.click("#relay-confirm")
                 relay = page.locator("#result-relay")
                 relay.locator("summary").first.click()
                 assert "198.51.100.8" in relay.inner_text()
                 assert relay.locator("summary .allowed").count() == 5
                 assert direct.locator("summary .error").count() == 2
                 assert forwarded == [{"domain": "www.google.com"}]
+                assert "Resolves" in evidence.locator(".gap").first.locator("dd").last.inner_text()
+                assert "Browser could not read" in evidence.inner_text()
                 assert "google" not in page.url and "private" not in page.url
 
                 page.screenshot(path=str(screenshots / "desktop.png"), full_page=True)
@@ -207,6 +219,8 @@ def main():
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
                 page.click("#live-clear")
                 assert not page.locator("#live article").count()
+                assert not page.is_visible("#evidence")
+                assert not page.inner_text("#relay-names")
                 page.fill("#live-input", "not a name")
                 page.click("#relay")
                 assert "at least one" in page.locator("#live-status").inner_text()

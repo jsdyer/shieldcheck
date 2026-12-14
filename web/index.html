@@ -88,6 +88,14 @@
         </fieldset>
       </form>
       <p id="live-status" role="status" aria-live="polite"></p>
+      <dialog id="relay-dialog" aria-labelledby="relay-title" aria-describedby="relay-info">
+        <h3 id="relay-title">Share these hostnames for a separate check?</h3>
+        <p id="relay-info">CoolCode’s Cloudflare Worker will send these names to the configured DNS providers from its network. Cloudflare and providers may log requests. Paths and query strings stay here.</p>
+        <ul id="relay-names"></ul>
+        <div class="actions"><button type="button" class="quiet-btn" autofocus id="relay-cancel">Cancel</button>
+          <button type="button" id="relay-confirm">Send these names</button></div>
+      </dialog>
+      <div id="evidence" hidden></div>
       <div id="live"></div>
     </section>
 

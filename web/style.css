@@ -148,3 +148,18 @@ h1 { max-width:33ch; font-size:clamp(1.85rem,3.9vw,3.05rem); margin:0 0 .45rem; 
 #contrast strong { color:var(--error) }
 #domains-title + .filters { margin-bottom:.4rem }
 #domain-scope:empty { display:none }
+
+#relay-dialog { max-width:min(32rem,94%); background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:.6rem; }
+#relay-dialog::backdrop { background:#04090fd9; }
+#relay-dialog h3 { margin-top:0; }
+#relay-dialog .actions { flex-wrap:wrap; }
+#relay-names { max-height:32vh; overflow:auto; overflow-wrap:anywhere; font:1rem/1.5 var(--mono); }
+#evidence { overflow-wrap:anywhere; }
+#evidence h3 { color:var(--error); }
+#evidence h4 { font:600 1rem var(--mono); margin:1rem 0 .3rem; }
+.gap { padding:.9rem 1rem; background:var(--paper); border-bottom:1px solid var(--line); }
+.gap dl { margin:.5rem 0 0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:1rem; }
+.gap dt { font-weight:600; color:var(--accent); font-size:.85rem; }
+.gap dd { margin:0; font:inherit; }
+.gap small { display:block; color:var(--muted); }
+@media (max-width:720px) { .gap dl { grid-template-columns:1fr; gap:.5rem; } }

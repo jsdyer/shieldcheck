@@ -237,6 +237,7 @@ async function show(id) {
   $('#filter option[value="controls"]').hidden=familiar;
   if(familiar && $('#filter').value==='controls') $('#filter').value='all';
   if ($('#result-saved')) { $('#result-saved').remove(); $('#live-status').textContent='Measurement changed. Select saved results again to compare this date.'; }
+  updateEvidence();
   renderScore(); renderSpeed(); findings(); renderDomains();
   const url = new URL(location.href);
   if (id === index.captures[0].id && initial.get('capture')!==id) url.searchParams.delete('capture');
@@ -247,10 +248,73 @@ async function show(id) {
 
 // Keep each vantage point separate. A relay result must never fill a browser cell.
 let active;
+const completed = {};
+const dialog = $('#relay-dialog');
+function previewRelay() {
+  const value=$('#live-input').value;
+  const {hosts}=M.parseList(value,config.live_max_domains);
+  if(!hosts.length) {
+    $('#live-status').textContent='Enter at least one domain or URL.';
+    return;
+  }
+  $('#relay-names').replaceChildren(...hosts.map(host=>h('li',{},host)));
+  $('#relay-confirm').onclick=()=>{
+    dialog.close();
+    if(value===$('#live-input').value) liveCheck('relay');
+  };
+  dialog.showModal();
+}
+$('#relay-cancel').addEventListener('click',()=>dialog.close());
+dialog.addEventListener('close',()=>{
+  $('#relay-confirm').onclick=null;
+  $('#relay-names').replaceChildren();
+});
+
+// Read only data already in this tab. A missing saved row or a different
+// historical baseline must not be interpreted as a filter verdict.
+function updateEvidence() {
+  const out=$('#evidence');
+  out.replaceChildren();
+  out.hidden=true;
+  const direct=completed.direct;
+  if(!direct)return;
+  const point=(title,stamp,text)=>h('div',{},
+    h('dt',{},title),h('dd',{},text,stamp && h('small',{},when(stamp))));
+  const items=[];
+  for(const row of direct.rows) {
+    const gaps=config.resolvers.filter(r=>r.baseline && ['error','offline'].includes(row.v[r.id]));
+    if(!gaps.length)continue;
+    const saved=capture?.rows.find(item=>item.domain===row.domain);
+    const relay=completed.relay?.rows.find(item=>item.domain===row.domain);
+    items.push(h('h4',{},row.domain));
+    for(const r of gaps) {
+      const match=capture?.resolvers.some(x=>x.id===r.id && x.baseline===r.baseline);
+      const archive=!capture?'No sample loaded':!saved?'Outside this sample':
+        !match?'No matching filter pair':C.labels[saved.v[r.id]] || 'Missing result';
+      const missing=row.v[r.id]==='offline' ? 'Unfiltered lookup returned no IPv4 address' :
+        [r.id,r.baseline].filter(id=>!row.answers[id] || row.answers[id].s==='E')
+          .map(id=>(id===r.id?'Filter':'Unfiltered')+' · '+C.describe(row.answers[id])).join(' / ') || 'Incomplete comparison';
+      items.push(h('div',{class:'gap'},h('b',{},label(r)),
+        h('dl',{},
+          point('Your browser',direct.stamp,missing),
+          point('Saved · scheduled check',capture?.captured,archive),
+          point('Optional relay · Cloudflare',completed.relay?.stamp,relay ? C.labels[relay.v[r.id]] : 'No relay result'))));
+    }
+  }
+  if(!items.length)return;
+  out.hidden=false;
+  out.append(h('h3',{},'Inconclusive browser comparisons'),
+    h('p',{},'A missing reply does not prove blocking. The selected saved sample is compared on this device. Results can differ by time and network.'),
+    ...items);
+}
+
 const modeName={direct:'From your browser',relay:'From the CoolCode relay',saved:'Saved measurement'};
 function resetChecks() {
   active?.abort();
   active=null;
+  delete completed.direct;
+  delete completed.relay;
+  updateEvidence();
   $('#live').replaceChildren();
   $('#live-status').textContent='';
   $('#live-stop').hidden=true;
@@ -313,6 +377,8 @@ async function liveCheck(mode) {
     status.scrollIntoView({block:'start'});
     return;
   }
+  delete completed[mode];
+  updateEvidence();
   const viaRelay=mode==='relay';
   $('#live-stop').hidden=false;
   status.textContent='Checking…';
@@ -325,14 +391,17 @@ async function liveCheck(mode) {
     // Only use block-page addresses from a larger measured sample. Shared CDN
     // addresses in a visitor's short list are poor evidence of a block.
     M.classifyRows(rows,config.resolvers,latestSinkholes || {});
-    const panel=h('div',{id:'result-'+mode},h('h3',{},modeName[mode]+' · '+when(new Date())));
+    const stamp=new Date();
+    completed[mode]={rows,stamp};
+    updateEvidence();
+    const panel=h('div',{id:'result-'+mode},h('h3',{},modeName[mode]+' · '+when(stamp)));
     const unknown=rows.reduce((sum,row)=>sum+Object.values(row.v).filter(v=>v==='error').length,0);
     if(unknown) {
       panel.append(h('p',{class:'notice'},viaRelay ?
         'Some comparisons are unknown. Open a filter to see which reply is missing. You can also look in the saved measurement.' :
         'Unknown means the browser could not complete the comparison. CIRA can answer DNS requests without giving this page permission to read the reply (CORS). A timeout, network rule or resolver error can also interrupt a lookup. You can request a separate check below.'));
       if(!viaRelay)panel.append(h('p',{class:'small'},'The relay sends only the hostnames to CoolCode’s Cloudflare Worker and asks the resolvers from there. Your browser results stay visible.'),
-        h('button',{type:'button',id:'retry-relay',onclick:()=>liveCheck('relay')},'Compare via CoolCode relay'));
+        h('button',{type:'button',id:'retry-relay',onclick:previewRelay},'Compare via CoolCode relay'));
     }
     panel.append(h('p',{class:'small'},'Open a filter to compare its reply with the same provider’s unfiltered reply.'),
       ...rows.map(row=>resultCard(row,config.resolvers)));
@@ -353,7 +422,7 @@ $('#live-stop').addEventListener('click',()=>{
   $('#live-stop').hidden=true;
   $('#live-status').textContent='Stopped. Earlier completed checks remain below.';
 });
-$('#relay').addEventListener('click',()=>liveCheck('relay'));
+$('#relay').addEventListener('click',previewRelay);
 $('#saved').addEventListener('click',()=>liveCheck('saved'));
 for(const button of document.querySelectorAll('[data-sample]')) button.addEventListener('click',()=>{
   resetChecks();
